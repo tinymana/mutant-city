@@ -1,0 +1,126 @@
+extends Node
+## Headless end-to-end check of the Phase 1 loop:
+##   godot --headless --path . res://tests/smoke_test.tscn
+## Loads the game, collapses a building, fires every power set, plays through all waves and
+## Big Mo, runs the repair phase and opens the debrief. Exits with the number of failures.
+
+var _passed := 0
+var _failed := 0
+
+
+func _ready() -> void:
+	get_tree().create_timer(240.0, true, false, true).timeout.connect(func() -> void:
+		printerr("FAIL: smoke test timed out")
+		get_tree().quit(99))
+	_run.call_deferred()
+
+
+func _frames(n: int) -> void:
+	for i in n:
+		await get_tree().physics_frame
+
+
+func check(cond: bool, label: String) -> void:
+	if cond:
+		_passed += 1
+		print("  ok  ", label)
+	else:
+		_failed += 1
+		printerr("FAIL: ", label)
+
+
+func _run() -> void:
+	var game: Node = get_node("/root/Game")
+	game.district_seed = 12345
+	game.roll_build("fire")
+	await get_tree().process_frame
+	var main: Node = load("res://scenes/main.tscn").instantiate()
+	get_tree().root.add_child(main)
+	get_tree().current_scene = main
+	await _frames(10)
+	check(main != null and main.name == "Main", "main scene loads")
+	var district: District = main.district
+	var hero: Hero = main.hero
+	var director: ThreatDirector = main.director
+	var repair: RepairPhase = main.repair
+	check(district.buildings.size() >= 25, "district has buildings (%d)" % district.buildings.size())
+	check(district.cars.size() >= 10, "district has parked cars (%d)" % district.cars.size())
+	check(district.intersections.size() == 18, "street grid has 18 intersections")
+	check(hero.is_on_floor() or hero.global_position.y < 3.0, "hero stands in the plaza")
+	hero.max_hp = 999999.0
+	hero.hp = 999999.0
+
+	# Destruction: knock out a building's ground floor and everything above falls.
+	var b: Building = district.buildings[0]
+	var floors := b.floors.size()
+	b.damage_floor(0, 99999.0, b.global_position)
+	await _frames(60)
+	check(b.intact_floors() == 0, "building collapses from the ground floor (%d floors)" % floors)
+	check(int(game.stats["floors_lost"]) == floors, "floors lost are counted")
+	check(b.needs_repair(), "collapsed building needs repair")
+
+	# Every power set fires all three powers without errors and hurts enemies.
+	for id in ["fire", "kinetic", "gravity", "hydro"]:
+		game.set_primary(id)
+		hero.powers.queue_free()
+		hero.powers = PowerSet.create(id, hero)
+		hero.add_child(hero.powers)
+		var e := Enemy.new()
+		e.setup("brute", hero, district, 3.0)
+		main.add_child(e)
+		e.global_position = hero.global_position + hero.forward_flat() * 4.0 + Vector3.UP * 0.3
+		await _frames(5)
+		var before := e.hp
+		for slot in 3:
+			check(hero.powers.use(slot), "%s power %d fires" % [id, slot])
+			await _frames(70)
+		check(e.dead or e.hp < before, "%s powers damage an enemy" % id)
+		if is_instance_valid(e) and not e.dead:
+			e.take_hit({"damage": 99999.0})
+		await _frames(5)
+
+	# The Threat Director: four waves, then Big Mo.
+	check(director.stage in ["intro", "wave", "breather"], "director is running waves (%s)" % director.stage)
+	var waves_seen := {}
+	var boss_seen := false
+	var guard := 0
+	while director.stage != "done" and guard < 6000:
+		guard += 1
+		director._stage_t = minf(director._stage_t, 0.05)
+		director._spawn_t = 0.0
+		if director.stage == "wave":
+			waves_seen[director.wave] = true
+		if director.stage == "boss":
+			boss_seen = true
+		for en in get_tree().get_nodes_in_group("enemies"):
+			if is_instance_valid(en) and not en.dead:
+				en.take_hit({"damage": 99999.0})
+		await get_tree().physics_frame
+	check(director.wave == 4 and waves_seen.has(4), "all four waves run (reached wave %d)" % director.wave)
+	check(boss_seen, "Big Mo appears")
+	check(int(game.stats["kos"]) >= 40, "enemies knocked out (%d)" % int(game.stats["kos"]))
+	await _frames(5)
+	check(repair.active, "repair phase starts after the boss")
+	check(repair.jobs.size() >= 2, "repair jobs are listed (%d)" % repair.jobs.size())
+
+	# Repair: stand at the collapsed building and hold E until a floor is rebuilt.
+	var job: Dictionary = {}
+	for j in repair.jobs:
+		if j["type"] == "rebuild" and j["node"] == b:
+			job = j
+	check(not job.is_empty(), "collapsed building has a rebuild job")
+	var xp_before := int(game.stats["xp"])
+	hero.global_position = job["pos"] + Vector3.UP * 0.5
+	hero.velocity = Vector3.ZERO
+	Input.action_press("interact")
+	await _frames(200)
+	print("  info: downed=%s dist=%.2f hold=%.2f current=%s" % [hero.downed, hero.global_position.distance_to(job["pos"]), repair._hold, repair._current.get("type", "none")])
+	Input.action_release("interact")
+	check(b.intact_floors() >= 1, "holding E rebuilds floors (%d back)" % b.intact_floors())
+	check(int(game.stats["xp"]) > xp_before, "repair work earns XP")
+	repair.finish()
+	await _frames(5)
+	check(main.hud._debrief.visible, "debrief opens after the repair phase")
+	get_tree().paused = false
+	print("PASSED %d  FAILED %d" % [_passed, _failed])
+	get_tree().quit(_failed)

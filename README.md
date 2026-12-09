@@ -1,11 +1,48 @@
 # Mutant City
 
-A 4–8 player co-op PvE superhero game from Tiny Mana Studios. Roll random mutant powers, defend a Manhattan-scale city from randomly generated threats (street baddies up to titans and all-out wars), then rebuild what the fight destroyed to earn XP.
+A 4–8 player co-op PvE superhero game from Tiny Mana Studios. Roll random mutant powers, defend a Manhattan-scale city from randomly generated threats (street gangs up to titans and all-out wars), then rebuild what the fight destroyed to earn XP.
 
-- **Engine:** Godot 4 (PC first), host-based co-op sessions
-- **Shared city layer:** Supabase (district damage, threat, faction control, city-wide events)
-- **Website:** `website/`, published to [www.mutant.city](https://www.mutant.city) by GitHub Pages (`.github/workflows/pages.yml`)
+- **Website:** [www.mutant.city](https://www.mutant.city), from `website/` (GitHub Pages, `.github/workflows/pages.yml`)
+- **Engine:** Godot 4.7 (Forward+, Jolt physics), typed GDScript, PC first
 
-## Status
+## Phase 1: vertical slice (playable now)
 
-Phase 1, vertical slice: one 10-block district, three power sets, one boss, the Threat Director and the repair phase.
+One procedurally built district, "The Docks": a 5 × 2 grid of city blocks by the harbor.
+
+- **Mutation roll:** power set, travel power (inherited, or earned at level 2), origin and quirk
+- **Four power sets,** three powers each: Fire, Kinetic, Gravity, Ice/Water
+- **Destructible buildings:** floors crack, break and bring everything above them down
+- **Threat Director:** four escalating Red Hand waves, then the boss, Big Mo (two phases)
+- **Repair phase:** rebuild floors, clear wrecks, rescue residents, serve at the shelter for XP
+- **Comic look:** cel shading, halftone shadows, ink outlines, sound-effect lettering
+- Solo for now, structured so co-op slots in next (only the local hero reads input)
+
+## Controls
+
+| Action | Keyboard and mouse | Controller |
+| --- | --- | --- |
+| Move / look | WASD / mouse | Left stick / right stick |
+| Jump (hold to glide with Super leap) | Space | A |
+| Sprint | Shift | Left stick click |
+| Basic / heavy / area power | Left click / right click / Q | RT / LT / RB |
+| Travel power | F (Flight: Space rises, C sinks) | LB |
+| Interact (hold) | E | X |
+| Finish repair phase early | Enter | Y |
+| Pause | Esc | Start |
+
+## Project layout
+
+- `scripts/autoload/game.gd`: hero build, XP, input map
+- `scripts/world/`: district generation, buildings and floors, cars, residents
+- `scripts/hero/`, `scripts/powers/`: hero controller and the four power sets
+- `scripts/enemies/`: Red Hand gang and Big Mo
+- `scripts/director/`: Threat Director and repair phase
+- `scripts/ui/`: title screen, HUD, comic UI kit
+- `scripts/comic.gd`: cel shader, outlines, sound-effect lettering
+
+## Tests
+
+```
+godot --headless --path . res://tests/smoke_test.tscn
+```
+Plays the whole loop headless (destruction, every power, all waves, Big Mo, repair, debrief) and exits with the number of failures.

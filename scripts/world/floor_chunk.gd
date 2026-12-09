@@ -1,0 +1,133 @@
+class_name FloorChunk
+extends StaticBody3D
+## One floor of a building. It takes damage from powers and enemies and reports to its building.
+## States: 0 intact, 1 cracked, 2 broken, 3 destroyed.
+
+var building: Node
+var index := 0
+var size := Vector3.ONE
+var max_hp := 120.0
+var hp := 120.0
+var state := 0
+var mesh: MeshInstance3D
+var base_color := Color.WHITE
+var _smoke: CPUParticles3D
+
+
+func setup(b: Node, i: int, s: Vector3, color: Color, hp_value: float) -> void:
+	building = b
+	index = i
+	size = s
+	base_color = color
+	max_hp = hp_value
+	hp = hp_value
+	collision_layer = Combat.WORLD
+	collision_mask = 0
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = s
+	shape.shape = box
+	add_child(shape)
+	mesh = MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = s
+	mesh.mesh = bm
+	mesh.material_override = Comic.unique_material(color)
+	add_child(mesh)
+
+
+func take_hit(info: Dictionary) -> void:
+	if state >= 3 or building == null:
+		return
+	var dmg := float(info.get("damage", 0.0)) * float(info.get("building", 1.0))
+	if dmg <= 0.0:
+		return
+	building.damage_floor(index, dmg, info.get("point", global_position))
+
+
+## The closest point on this floor to a blast, so cone attacks can tell which side was hit.
+func hit_point(from: Vector3) -> Vector3:
+	var local := to_local(from)
+	var half := size * 0.5
+	local = Vector3(clampf(local.x, -half.x, half.x), clampf(local.y, -half.y, half.y), clampf(local.z, -half.z, half.z))
+	return to_global(local)
+
+
+func apply_hp(value: float) -> void:
+	hp = clampf(value, 0.0, max_hp)
+	var frac := hp / max_hp
+	var new_state := 0
+	if hp <= 0.0:
+		new_state = 3
+	elif frac < 0.34:
+		new_state = 2
+	elif frac < 0.67:
+		new_state = 1
+	if new_state != state and new_state < 3:
+		_show_state(new_state)
+	state = new_state
+
+
+func _show_state(s: int) -> void:
+	state = s
+	var m := mesh.material_override as ShaderMaterial
+	match s:
+		0:
+			m.set_shader_parameter("albedo", base_color)
+			mesh.scale = Vector3.ONE
+			mesh.rotation = Vector3.ZERO
+			if _smoke:
+				_smoke.emitting = false
+		1:
+			m.set_shader_parameter("albedo", base_color.darkened(0.18))
+			mesh.rotation = Vector3(randf_range(-0.015, 0.015), 0, randf_range(-0.015, 0.015))
+		2:
+			m.set_shader_parameter("albedo", base_color.darkened(0.4))
+			mesh.scale = Vector3(0.97, 0.94, 0.97)
+			mesh.rotation = Vector3(randf_range(-0.03, 0.03), 0, randf_range(-0.03, 0.03))
+			_start_smoke()
+
+
+func _start_smoke() -> void:
+	if _smoke == null:
+		_smoke = CPUParticles3D.new()
+		_smoke.amount = 10
+		_smoke.lifetime = 2.2
+		_smoke.direction = Vector3.UP
+		_smoke.spread = 20.0
+		_smoke.initial_velocity_min = 1.0
+		_smoke.initial_velocity_max = 2.0
+		_smoke.gravity = Vector3(0.4, 0.6, 0)
+		_smoke.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+		_smoke.emission_box_extents = Vector3(size.x * 0.4, 0.2, size.z * 0.4)
+		var sm := SphereMesh.new()
+		sm.radius = 0.7
+		sm.height = 1.4
+		sm.radial_segments = 8
+		sm.rings = 4
+		sm.material = Comic.material(Color(0.32, 0.28, 0.38), false, false)
+		_smoke.mesh = sm
+		var curve := Curve.new()
+		curve.add_point(Vector2(0, 0.4))
+		curve.add_point(Vector2(0.5, 1.0))
+		curve.add_point(Vector2(1, 0))
+		_smoke.scale_amount_curve = curve
+		_smoke.position = Vector3(0, size.y * 0.5, 0)
+		add_child(_smoke)
+	_smoke.emitting = true
+
+
+func set_destroyed(destroyed: bool) -> void:
+	for c in get_children():
+		if c is CollisionShape3D:
+			(c as CollisionShape3D).set_deferred("disabled", destroyed)
+	visible = not destroyed
+	if destroyed:
+		hp = 0.0
+		state = 3
+		if _smoke:
+			_smoke.emitting = false
+	else:
+		hp = max_hp
+		_show_state(0)
+		state = 0

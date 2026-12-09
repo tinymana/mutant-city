@@ -1,0 +1,200 @@
+extends Node
+## Global state for Mutant City: the rolled hero build, XP and level, session stats,
+## and the input map (registered in code so it is easy to read and change).
+
+signal xp_changed(xp: int, level: int, needed: int)
+signal leveled_up(level: int)
+signal build_changed
+
+const POWER_SETS := {
+	"fire": {"name": "Fire", "suit": Color(0.86, 0.18, 0.14), "trim": Color(1.0, 0.78, 0.1), "glow": Color(1.0, 0.55, 0.12)},
+	"kinetic": {"name": "Kinetic", "suit": Color(0.16, 0.38, 0.86), "trim": Color(0.85, 0.88, 0.95), "glow": Color(0.5, 0.85, 1.0)},
+	"gravity": {"name": "Gravity", "suit": Color(0.32, 0.12, 0.55), "trim": Color(0.08, 0.06, 0.12), "glow": Color(0.72, 0.36, 1.0)},
+	"hydro": {"name": "Ice/Water", "suit": Color(0.1, 0.62, 0.78), "trim": Color(0.92, 0.97, 1.0), "glow": Color(0.55, 0.92, 1.0)},
+}
+
+const MOVEMENTS := {
+	"flight": {"name": "Flight", "hint": "F to take off. Space rises, C sinks."},
+	"super_leap": {"name": "Super leap", "hint": "Huge jumps. Hold Space while falling to glide."},
+	"super_speed": {"name": "Super speed", "hint": "Hold Shift to run the avenues at speed."},
+	"teleport": {"name": "Teleport", "hint": "F to blink in the direction you move."},
+	"none": {"name": "None yet", "hint": "Earn a travel power at level 2."},
+}
+
+const TRAVEL_POWERS := ["flight", "super_leap", "super_speed", "teleport"]
+const TRAVEL_LEVEL := 2
+
+const ORIGINS := {
+	"lab_accident": {"name": "Lab accident", "text": "Powers recharge 10% faster."},
+	"cosmic": {"name": "Cosmic", "text": "15% more health."},
+	"ancient_bloodline": {"name": "Ancient bloodline", "text": "25% more damage below half health."},
+	"tech_fused": {"name": "Tech-fused", "text": "Area power recharges 25% faster."},
+	"street_mutation": {"name": "Street mutation", "text": "25% more XP from repair work."},
+}
+
+const QUIRKS := {
+	"glass_cannon": {"name": "Glass cannon", "text": "40% more damage, 30% less health."},
+	"unstable": {"name": "Unstable", "text": "Powers sometimes surge for double damage."},
+	"heavy": {"name": "Heavy", "text": "Hard landings crush nearby enemies. A little slower."},
+	"magnetic": {"name": "Magnetic", "text": "Debris armor: take 15% less damage."},
+}
+
+var rng := RandomNumberGenerator.new()
+var build: Dictionary = {}
+var xp := 0
+var level := 1
+var stats: Dictionary = {}
+var district_seed := 0
+
+
+func _ready() -> void:
+	rng.randomize()
+	_setup_input()
+	roll_build()
+	reset_stats()
+
+
+## Rolls a fresh random mutation. `keep_primary` lets the title screen test one power set.
+func roll_build(primary := "") -> void:
+	build = {
+		"origin": _pick(ORIGINS.keys()),
+		"primary": primary if primary != "" else _pick(POWER_SETS.keys()),
+		# Half of heroes inherit a travel power with their mutation; the rest earn one at level 2.
+		"movement": _pick(TRAVEL_POWERS) if rng.randf() < 0.5 else "none",
+		"quirk": _pick(QUIRKS.keys()),
+	}
+	build_changed.emit()
+
+
+func set_primary(primary: String) -> void:
+	build["primary"] = primary
+	build_changed.emit()
+
+
+func set_movement(movement: String) -> void:
+	build["movement"] = movement
+	build_changed.emit()
+
+
+func needs_travel_power() -> bool:
+	return build.get("movement", "none") == "none" and level >= TRAVEL_LEVEL
+
+
+func power_info() -> Dictionary:
+	return POWER_SETS[build["primary"]]
+
+
+func build_line() -> String:
+	return "%s · %s · %s · %s" % [
+		POWER_SETS[build["primary"]]["name"], MOVEMENTS[build["movement"]]["name"],
+		ORIGINS[build["origin"]]["name"], QUIRKS[build["quirk"]]["name"]]
+
+
+func has_quirk(q: String) -> bool:
+	return build.get("quirk", "") == q
+
+
+func has_origin(o: String) -> bool:
+	return build.get("origin", "") == o
+
+
+func xp_needed(for_level: int = -1) -> int:
+	var l := level if for_level < 0 else for_level
+	return 120 + (l - 1) * 80
+
+
+func add_xp(amount: int, from_repair := false) -> int:
+	if from_repair and has_origin("street_mutation"):
+		amount = int(round(amount * 1.25))
+	xp += amount
+	stats["xp"] = stats.get("xp", 0) + amount
+	while xp >= xp_needed():
+		xp -= xp_needed()
+		level += 1
+		leveled_up.emit(level)
+	xp_changed.emit(xp, level, xp_needed())
+	return amount
+
+
+func reset_stats() -> void:
+	stats = {"xp": 0, "kos": 0, "damage": 0, "floors_rebuilt": 0, "rescued": 0, "cleared": 0, "served": 0, "floors_lost": 0, "level_start": level}
+
+
+func bump(stat: String, amount := 1) -> void:
+	stats[stat] = stats.get(stat, 0) + amount
+
+
+func new_district() -> void:
+	district_seed = rng.randi()
+
+
+func _pick(items: Array) -> String:
+	return items[rng.randi_range(0, items.size() - 1)]
+
+
+func _setup_input() -> void:
+	_keys("move_forward", [KEY_W, KEY_UP])
+	_keys("move_back", [KEY_S, KEY_DOWN])
+	_keys("move_left", [KEY_A, KEY_LEFT])
+	_keys("move_right", [KEY_D, KEY_RIGHT])
+	_keys("jump", [KEY_SPACE])
+	_keys("sprint", [KEY_SHIFT])
+	_keys("descend", [KEY_C, KEY_CTRL])
+	_keys("movement_power", [KEY_F])
+	_keys("power_area", [KEY_Q])
+	_keys("interact", [KEY_E])
+	_keys("finish_repair", [KEY_ENTER, KEY_KP_ENTER])
+	_keys("pause", [KEY_ESCAPE, KEY_P])
+	_mouse("attack", MOUSE_BUTTON_LEFT)
+	_mouse("heavy", MOUSE_BUTTON_RIGHT)
+	# Controller: left stick moves, right stick looks (read in hero.gd), A jump, X interact,
+	# RT basic, LT heavy, RB area, LB movement power, Start pause.
+	_axis("move_left", JOY_AXIS_LEFT_X, -1.0)
+	_axis("move_right", JOY_AXIS_LEFT_X, 1.0)
+	_axis("move_forward", JOY_AXIS_LEFT_Y, -1.0)
+	_axis("move_back", JOY_AXIS_LEFT_Y, 1.0)
+	_axis("attack", JOY_AXIS_TRIGGER_RIGHT, 1.0)
+	_axis("heavy", JOY_AXIS_TRIGGER_LEFT, 1.0)
+	_button("jump", JOY_BUTTON_A)
+	_button("interact", JOY_BUTTON_X)
+	_button("power_area", JOY_BUTTON_RIGHT_SHOULDER)
+	_button("movement_power", JOY_BUTTON_LEFT_SHOULDER)
+	_button("sprint", JOY_BUTTON_LEFT_STICK)
+	_button("descend", JOY_BUTTON_B)
+	_button("pause", JOY_BUTTON_START)
+	_button("finish_repair", JOY_BUTTON_Y)
+
+
+func _ensure(action: String) -> void:
+	if not InputMap.has_action(action):
+		InputMap.add_action(action, 0.3)
+
+
+func _keys(action: String, keys: Array) -> void:
+	_ensure(action)
+	for k in keys:
+		var ev := InputEventKey.new()
+		ev.physical_keycode = k
+		InputMap.action_add_event(action, ev)
+
+
+func _mouse(action: String, button: MouseButton) -> void:
+	_ensure(action)
+	var ev := InputEventMouseButton.new()
+	ev.button_index = button
+	InputMap.action_add_event(action, ev)
+
+
+func _axis(action: String, axis: JoyAxis, value: float) -> void:
+	_ensure(action)
+	var ev := InputEventJoypadMotion.new()
+	ev.axis = axis
+	ev.axis_value = value
+	InputMap.action_add_event(action, ev)
+
+
+func _button(action: String, button: JoyButton) -> void:
+	_ensure(action)
+	var ev := InputEventJoypadButton.new()
+	ev.button_index = button
+	InputMap.action_add_event(action, ev)

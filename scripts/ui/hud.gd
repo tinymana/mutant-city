@@ -1,0 +1,540 @@
+class_name Hud
+extends CanvasLayer
+## The in-game HUD, laid out like a comic page: an event bar across the top (waves, the boss,
+## the repair phase), yellow caption boxes, health, power slots, XP, interaction prompts,
+## plus the pause menu and the end-of-issue debrief.
+
+var main: Node
+var hero: Hero
+var _event_title: Label
+var _event_sub: Label
+var _event_bar: ProgressBar
+var _caption_box: PanelContainer
+var _caption: Label
+var _caption_t := 0.0
+var _hp_bar: ProgressBar
+var _hp_label: Label
+var _slots: Array[Dictionary] = []
+var _xp_bar: ProgressBar
+var _xp_label: Label
+var _prompt_box: PanelContainer
+var _prompt: Label
+var _prompt_bar: ProgressBar
+var _repair_box: PanelContainer
+var _repair_label: Label
+var _ko: Label
+var _big: Label
+var _hurt: ColorRect
+var _pause: Control
+var _debrief: Control
+var _boss: Enemy
+var _crosshair: Control
+
+
+func _ready() -> void:
+	layer = 10
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	var root := Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(root)
+	_hurt = ColorRect.new()
+	_hurt.color = Color(0.9, 0.1, 0.1, 0.0)
+	_hurt.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_hurt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_hurt)
+	_build_event_bar(root)
+	_build_caption(root)
+	_build_health(root)
+	_build_slots(root)
+	_build_prompt(root)
+	_build_repair(root)
+	_build_crosshair(root)
+	_ko = UIKit.outlined("K.O.!", 180, Color(1, 1, 1))
+	_center(root, _ko, Vector2(0, -60))
+	_ko.visible = false
+	_big = UIKit.outlined("", 110)
+	_center(root, _big, Vector2(0, -180))
+	_big.visible = false
+	_pause = _build_pause(root)
+	_debrief = Control.new()
+	_debrief.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_debrief.visible = false
+	root.add_child(_debrief)
+
+
+func bind(m: Node) -> void:
+	main = m
+	hero = m.hero
+	hero.health_changed.connect(_on_health)
+	hero.knocked_out.connect(func() -> void: _ko.visible = true)
+	hero.revived.connect(func() -> void: _ko.visible = false)
+	var d: ThreatDirector = m.director
+	d.stage_changed.connect(_on_stage)
+	d.progress_changed.connect(func(done: int, total: int) -> void: _event_bar.value = float(done) / maxf(1.0, total))
+	d.caption.connect(show_caption)
+	d.boss_spawned.connect(func(b: Enemy) -> void:
+		_boss = b
+		_event_bar.add_theme_stylebox_override("fill", _fill_style(UIKit.RED)))
+	var r: RepairPhase = m.repair
+	r.started.connect(func(_t: int) -> void:
+		_repair_box.visible = true
+		_event_bar.add_theme_stylebox_override("fill", _fill_style(Color(0.35, 0.85, 0.45)))
+		_set_event("REPAIR PHASE", "Rebuild, rescue, clear and serve for XP")
+		show_caption("Now help the city back on its feet!"))
+	r.progress.connect(_on_repair_progress)
+	r.prompt.connect(_on_prompt)
+	Game.xp_changed.connect(_on_xp)
+	Game.leveled_up.connect(_on_level_up)
+	_on_health(hero.hp, hero.max_hp)
+	_on_xp(Game.xp, Game.level, Game.xp_needed())
+	for i in hero.powers.slots.size():
+		_slots[i]["name"].text = hero.powers.slots[i]["name"]
+	_slots[3]["name"].text = Game.MOVEMENTS[Game.build["movement"]]["name"] if Game.build["movement"] != "none" else "Earn at LV %d" % Game.TRAVEL_LEVEL
+	_hp_label.text = Game.build_line()
+
+
+func _process(delta: float) -> void:
+	if Input.is_action_just_pressed("pause") and not _debrief.visible:
+		toggle_pause()
+	if _caption_t > 0.0:
+		_caption_t -= delta
+		if _caption_t <= 0.0:
+			var tw := create_tween()
+			tw.tween_property(_caption_box, "modulate:a", 0.0, 0.3)
+	if _hurt.color.a > 0.0:
+		_hurt.color.a = maxf(0.0, _hurt.color.a - delta * 1.5)
+	if hero and hero.powers:
+		for i in 3:
+			var f := hero.powers.ready_fraction(i)
+			_set_cooldown(_slots[i], f)
+		var mf := 1.0
+		if Game.build["movement"] == "none":
+			mf = 0.0
+		elif Game.build["movement"] == "teleport":
+			mf = 1.0 - hero.blink_cd / 1.4
+		elif Game.build["movement"] == "flight":
+			mf = 1.0
+			_slots[3]["key"].text = "F · FLYING" if hero.flying else "F"
+		_set_cooldown(_slots[3], mf)
+	if _boss and is_instance_valid(_boss) and not _boss.dead:
+		_event_bar.value = _boss.hp / _boss.max_hp
+	_crosshair.visible = not get_tree().paused and not _debrief.visible
+
+
+func _fill_style(c: Color) -> StyleBoxFlat:
+	var fg := StyleBoxFlat.new()
+	fg.bg_color = c
+	fg.border_color = UIKit.INK
+	fg.set_border_width_all(3)
+	return fg
+
+
+# --- Layout ---------------------------------------------------------------
+
+func _center(root: Control, c: Label, offset: Vector2) -> void:
+	c.set_anchors_preset(Control.PRESET_CENTER)
+	c.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	root.add_child(c)
+	c.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	c.grow_vertical = Control.GROW_DIRECTION_BOTH
+	c.position += offset
+
+
+func _build_event_bar(root: Control) -> void:
+	var box := UIKit.panel(UIKit.PAPER)
+	box.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	box.custom_minimum_size = Vector2(620, 0)
+	box.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	box.position.y = 18
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(box)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 2)
+	box.add_child(v)
+	var row := HBoxContainer.new()
+	v.add_child(row)
+	_event_title = UIKit.label("THE DOCKS", 40, UIKit.VIOLET)
+	row.add_child(_event_title)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(spacer)
+	_event_sub = UIKit.label("", 20, UIKit.INK, false)
+	_event_sub.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(_event_sub)
+	_event_bar = UIKit.bar(UIKit.GOLD, 20)
+	v.add_child(_event_bar)
+
+
+func _build_caption(root: Control) -> void:
+	_caption_box = UIKit.panel(UIKit.GOLD)
+	_caption_box.position = Vector2(28, 26)
+	_caption_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_caption_box)
+	_caption = UIKit.label("", 26)
+	_caption_box.add_child(_caption)
+	_caption_box.modulate.a = 0.0
+
+
+func _build_health(root: Control) -> void:
+	var box := UIKit.panel(UIKit.NIGHT)
+	box.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	box.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	box.position = Vector2(26, -26)
+	box.custom_minimum_size = Vector2(420, 0)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(box)
+	var v := VBoxContainer.new()
+	box.add_child(v)
+	_hp_label = UIKit.label("", 22, UIKit.GOLD)
+	v.add_child(_hp_label)
+	_hp_bar = UIKit.bar(Color(0.36, 0.86, 0.42), 26)
+	v.add_child(_hp_bar)
+	var xrow := HBoxContainer.new()
+	v.add_child(xrow)
+	_xp_label = UIKit.label("LV 1", 22, Color(1, 1, 1))
+	xrow.add_child(_xp_label)
+	_xp_bar = UIKit.bar(UIKit.GOLD, 14)
+	_xp_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_xp_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	xrow.add_child(_xp_bar)
+
+
+func _build_slots(root: Control) -> void:
+	var row := HBoxContainer.new()
+	row.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	row.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	row.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	row.position.y = -26
+	row.add_theme_constant_override("separation", 14)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(row)
+	var keys := ["LMB", "RMB", "Q", "F"]
+	for i in 4:
+		var p := PanelContainer.new()
+		p.add_theme_stylebox_override("panel", UIKit.panel_style(UIKit.PAPER if i < 3 else Color(0.85, 0.92, 1.0)))
+		p.custom_minimum_size = Vector2(150, 92)
+		row.add_child(p)
+		var holder := Control.new()
+		holder.custom_minimum_size = Vector2(122, 76)
+		p.add_child(holder)
+		var shade := ColorRect.new()
+		shade.color = Color(0.11, 0.07, 0.21, 0.55)
+		shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		holder.add_child(shade)
+		var key := UIKit.label(keys[i], 20, UIKit.RED)
+		key.position = Vector2(0, -2)
+		holder.add_child(key)
+		var nm := UIKit.label("", 26, UIKit.INK)
+		nm.position = Vector2(0, 26)
+		nm.autowrap_mode = TextServer.AUTOWRAP_WORD
+		nm.custom_minimum_size = Vector2(124, 0)
+		holder.add_child(nm)
+		_slots.append({"panel": p, "holder": holder, "shade": shade, "key": key, "name": nm})
+
+
+func _set_cooldown(slot: Dictionary, ready: float) -> void:
+	var holder: Control = slot["holder"]
+	var shade: ColorRect = slot["shade"]
+	var h := holder.size.y + 16
+	shade.position = Vector2(-14, -8)
+	shade.size = Vector2(holder.size.x + 28, h * (1.0 - ready))
+	(slot["panel"] as Control).modulate = Color(1, 1, 1) if ready >= 1.0 else Color(0.85, 0.85, 0.9)
+
+
+func _build_prompt(root: Control) -> void:
+	_prompt_box = UIKit.panel(UIKit.PAPER)
+	_prompt_box.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_prompt_box.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_prompt_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_prompt_box.position.y = -150
+	_prompt_box.custom_minimum_size = Vector2(440, 0)
+	_prompt_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_prompt_box)
+	var v := VBoxContainer.new()
+	_prompt_box.add_child(v)
+	_prompt = UIKit.label("", 30, UIKit.VIOLET)
+	_prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(_prompt)
+	_prompt_bar = UIKit.bar(Color(0.36, 0.86, 0.42), 16)
+	v.add_child(_prompt_bar)
+	_prompt_box.visible = false
+
+
+func _build_repair(root: Control) -> void:
+	_repair_box = UIKit.panel(UIKit.GOLD)
+	_repair_box.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_repair_box.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_repair_box.position = Vector2(-28, 26)
+	_repair_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_repair_box)
+	_repair_label = UIKit.label("", 26)
+	_repair_box.add_child(_repair_label)
+	_repair_box.visible = false
+
+
+func _build_crosshair(root: Control) -> void:
+	_crosshair = Control.new()
+	_crosshair.set_anchors_preset(Control.PRESET_CENTER)
+	_crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_crosshair)
+	for r in [Rect2(-12, -2, 9, 4), Rect2(3, -2, 9, 4), Rect2(-2, -12, 4, 9), Rect2(-2, 3, 4, 9)]:
+		var outline := ColorRect.new()
+		outline.color = UIKit.INK
+		outline.position = r.position - Vector2(1.5, 1.5)
+		outline.size = r.size + Vector2(3, 3)
+		outline.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_crosshair.add_child(outline)
+		var c := ColorRect.new()
+		c.color = Color(1, 1, 1)
+		c.position = r.position
+		c.size = r.size
+		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_crosshair.add_child(c)
+
+
+func _build_pause(root: Control) -> Control:
+	var veil := ColorRect.new()
+	veil.color = Color(0.05, 0.03, 0.1, 0.72)
+	veil.set_anchors_preset(Control.PRESET_FULL_RECT)
+	veil.visible = false
+	root.add_child(veil)
+	var box := UIKit.panel(UIKit.PAPER)
+	box.set_anchors_preset(Control.PRESET_CENTER)
+	box.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	box.grow_vertical = Control.GROW_DIRECTION_BOTH
+	box.custom_minimum_size = Vector2(620, 0)
+	veil.add_child(box)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	box.add_child(v)
+	var title := UIKit.outlined("PAUSED", 80)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(title)
+	var help := UIKit.label(
+		"WASD move · Mouse look · Space jump · Shift sprint\n" +
+		"Left click basic power · Right click heavy · Q area power\n" +
+		"F movement power · E interact (hold) · Enter end repair phase\n" +
+		"Esc pause · Controller supported", 20, UIKit.INK, false)
+	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(help)
+	var resume := UIKit.button("RESUME")
+	resume.pressed.connect(toggle_pause)
+	v.add_child(resume)
+	var menu := UIKit.button("MAIN MENU", Color(1, 1, 1))
+	menu.pressed.connect(_to_menu)
+	v.add_child(menu)
+	var quit := UIKit.button("QUIT GAME", Color(1, 1, 1))
+	quit.pressed.connect(func() -> void: get_tree().quit())
+	v.add_child(quit)
+	return veil
+
+
+func toggle_pause() -> void:
+	var p := not get_tree().paused
+	get_tree().paused = p
+	_pause.visible = p
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if p else Input.MOUSE_MODE_CAPTURED
+	if p:
+		(_pause.get_child(0).get_child(0).get_child(2) as Button).grab_focus()
+
+
+func _to_menu() -> void:
+	get_tree().paused = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	get_tree().change_scene_to_file("res://scenes/title.tscn")
+
+
+# --- Events ---------------------------------------------------------------
+
+func _set_event(title: String, sub: String) -> void:
+	_event_title.text = title
+	_event_sub.text = sub
+
+
+func _on_stage(stage: String, title: String, sub: String) -> void:
+	_set_event(title, sub)
+	match stage:
+		"wave":
+			_event_bar.value = 0.0
+			_pop(title)
+		"breather":
+			_event_bar.value = 1.0
+			_pop(title)
+		"boss":
+			_pop("BIG MO!")
+		"cleanup":
+			_pop("KNOCKOUT!")
+
+
+func show_caption(text: String) -> void:
+	_caption.text = text
+	_caption_box.modulate.a = 1.0
+	_caption_t = 3.5
+	_caption_box.scale = Vector2(0.85, 0.85)
+	var tw := create_tween()
+	tw.tween_property(_caption_box, "scale", Vector2.ONE, 0.15).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+func _pop(text: String) -> void:
+	_big.text = text
+	_big.visible = true
+	_big.modulate.a = 1.0
+	_big.pivot_offset = _big.size * 0.5
+	_big.scale = Vector2(0.4, 0.4)
+	_big.rotation = -0.06
+	var tw := create_tween()
+	tw.tween_property(_big, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_interval(1.1)
+	tw.tween_property(_big, "modulate:a", 0.0, 0.3)
+	tw.tween_callback(func() -> void: _big.visible = false)
+
+
+func _on_health(hp: float, max_hp: float) -> void:
+	var prev := _hp_bar.value
+	_hp_bar.value = hp / max_hp
+	if _hp_bar.value < prev - 0.01:
+		_hurt.color.a = 0.28
+
+
+func _on_xp(xp: int, level: int, needed: int) -> void:
+	_xp_bar.value = float(xp) / maxf(1.0, needed)
+	_xp_label.text = "LV %d" % level
+
+
+func _on_level_up(level: int) -> void:
+	_pop("LEVEL UP! LV %d" % level)
+	show_caption("Level %d! More health, more damage." % level)
+	if Game.needs_travel_power():
+		get_tree().create_timer(1.2).timeout.connect(_offer_travel_power)
+
+
+## City of Heroes style: heroes without an inherited travel power earn one early.
+func _offer_travel_power() -> void:
+	if not Game.needs_travel_power() or _debrief.visible:
+		return
+	get_tree().paused = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	var veil := ColorRect.new()
+	veil.color = Color(0.05, 0.03, 0.1, 0.72)
+	veil.set_anchors_preset(Control.PRESET_FULL_RECT)
+	get_child(0).add_child(veil)
+	var box := UIKit.panel(UIKit.PAPER)
+	box.set_anchors_preset(Control.PRESET_CENTER)
+	box.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	box.grow_vertical = Control.GROW_DIRECTION_BOTH
+	box.custom_minimum_size = Vector2(900, 0)
+	veil.add_child(box)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	box.add_child(v)
+	var title := UIKit.outlined("YOU EARNED A TRAVEL POWER!", 64)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(title)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 14)
+	grid.add_theme_constant_override("v_separation", 14)
+	v.add_child(grid)
+	var first: Button = null
+	for id in Game.TRAVEL_POWERS:
+		var b := UIKit.button("%s\n%s" % [Game.MOVEMENTS[id]["name"].to_upper(), Game.MOVEMENTS[id]["hint"]], Color(0.85, 0.92, 1.0), 24)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size = Vector2(420, 110)
+		b.pressed.connect(func() -> void:
+			Game.set_movement(id)
+			hero.movement = id
+			_slots[3]["name"].text = Game.MOVEMENTS[id]["name"]
+			_hp_label.text = Game.build_line()
+			veil.queue_free()
+			get_tree().paused = false
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			show_caption("%s unlocked! Press F to use it." % Game.MOVEMENTS[id]["name"]))
+		grid.add_child(b)
+		if first == null:
+			first = b
+	first.grab_focus()
+
+
+func _on_repair_progress(done: int, total: int, time_left: float) -> void:
+	_event_bar.value = float(done) / maxf(1.0, total)
+	var t := maxi(0, int(ceil(time_left)))
+	_repair_label.text = "REPAIR  %d:%02d\nCity restored %d%%\nEnter: finish early" % [t / 60, t % 60, int(100.0 * done / maxf(1.0, total))]
+
+
+func _on_prompt(text: String, fraction: float) -> void:
+	_prompt_box.visible = text != ""
+	_prompt.text = text
+	_prompt_bar.value = fraction
+
+
+func show_debrief() -> void:
+	_repair_box.visible = false
+	_prompt_box.visible = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	get_tree().paused = true
+	_debrief.visible = true
+	for c in _debrief.get_children():
+		c.queue_free()
+	var veil := ColorRect.new()
+	veil.color = Color(0.05, 0.03, 0.1, 0.78)
+	veil.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_debrief.add_child(veil)
+	var box := UIKit.panel(UIKit.PAPER)
+	box.set_anchors_preset(Control.PRESET_CENTER)
+	box.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	box.grow_vertical = Control.GROW_DIRECTION_BOTH
+	box.custom_minimum_size = Vector2(760, 0)
+	_debrief.add_child(box)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	box.add_child(v)
+	var title := UIKit.outlined("ISSUE COMPLETE!", 84)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(title)
+	var s := Game.stats
+	var restored := int(100.0 * main.repair.restored_fraction())
+	var lines := [
+		["Red Hand K.O.s", str(s.get("kos", 0))],
+		["Damage dealt", str(s.get("damage", 0))],
+		["Floors knocked down", str(s.get("floors_lost", 0))],
+		["Floors rebuilt", str(s.get("floors_rebuilt", 0))],
+		["Wrecks cleared", str(s.get("cleared", 0))],
+		["Residents rescued", str(s.get("rescued", 0))],
+		["Shelter visits", str(s.get("served", 0))],
+		["City restored", "%d%%" % restored],
+		["XP earned", "+%d" % s.get("xp", 0)],
+		["Hero level", "LV %d" % Game.level],
+	]
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 40)
+	v.add_child(grid)
+	for line in lines:
+		var a := UIKit.label(line[0], 24, UIKit.INK, false)
+		a.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		grid.add_child(a)
+		grid.add_child(UIKit.label(line[1], 30, UIKit.VIOLET))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	v.add_child(row)
+	var next := UIKit.button("NEXT DISTRICT")
+	next.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	next.pressed.connect(func() -> void:
+		Game.new_district()
+		_restart())
+	row.add_child(next)
+	var again := UIKit.button("REPLAY", Color(1, 1, 1))
+	again.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	again.pressed.connect(_restart)
+	row.add_child(again)
+	var menu := UIKit.button("MENU", Color(1, 1, 1))
+	menu.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	menu.pressed.connect(_to_menu)
+	row.add_child(menu)
+	next.grab_focus()
+
+
+func _restart() -> void:
+	get_tree().paused = false
+	get_tree().reload_current_scene()
