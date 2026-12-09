@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mutant City</title>
+<meta name="claude:search" content="Website for Mutant City, a co-op superhero game by Tiny Mana Studios in development for PC. Visitors see the title screen art, roll a random mutant power set, climb a six-tier threat ladder from street gangs to titans, and read how fighting and rebuilding a Manhattan-scale city works. Dark comic-book game landing page in purple and gold, like a City of Heroes style MMO site.">
+<meta name="description" content="Mutant City: 4–8 player co-op superhero action in a Manhattan-scale city. Roll random mutant powers, fight escalating threats up to titans and all-out wars, then rebuild what you broke. From Tiny Mana Studios.">
+<meta property="og:title" content="Mutant City">
+<meta property="og:description" content="Roll your powers. Save the city. Rebuild what you broke. A co-op superhero game from Tiny Mana Studios.">
+<meta property="og:image" content="https://www.mutant.city/img/og.jpg">
+<meta property="og:url" content="https://www.mutant.city/">
+<link rel="canonical" href="https://www.mutant.city/">
+<link rel="icon" href="img/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bangers&family=Barlow:wght@400;500;700&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: loud comic-book hype, short punchy lines, all PvE heroics.
+   IDEA: the game's own title screen and a comic page: panels, halftone, a city at dusk.
+   PICTURE: the title screen art framed like a splash page, gold offset shadow.
+   COLOUR and TYPE: night violet ground, electric violet support, hero gold accent; Bangers titles, Barlow body.
+   LAYOUT: splash hero, then full-width bands as comic panels down to the studio footer. */
+:root{color-scheme:dark;--bg:#110b22;--deep:#1b1236;--panel:#22174a;--violet:#9b5cff;--gold:#ffc72c;--ember:#ff6a3d;--ink:#f4efff;--muted:#b9add6;--line:#3a2b6e;--display:'Bangers',Impact,sans-serif;--cond:'Barlow Condensed','Arial Narrow',sans-serif}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 'Barlow',system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:var(--display);font-weight:400;letter-spacing:.02em;line-height:1.05;margin:0;text-wrap:balance}
+h2{font-size:clamp(36px,5vw,52px)}
+p{margin:0}
+a{color:var(--gold)}
+.wrap{max-width:1240px;margin:0 auto;padding:0 max(5vw,16px)}
+.band{padding:clamp(56px,7vw,104px) 0}
+.label{font-family:var(--cond);font-weight:700;color:var(--gold);font-size:17px;margin-bottom:10px}
+.intro{color:var(--muted);max-width:62ch;margin-top:14px}
+.btn{display:inline-flex;align-items:center;gap:10px;min-height:48px;padding:0 24px;font-family:var(--display);font-size:24px;letter-spacing:.04em;text-decoration:none;color:#1a1030;background:var(--gold);border:0;cursor:pointer;clip-path:polygon(10px 0,100% 0,calc(100% - 10px) 100%,0 100%);transition:transform .15s}
+.btn:hover{transform:translateY(-2px)}
+.btn:focus-visible,a:focus-visible,button:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+.btn.ghost{background:var(--panel);color:var(--ink);box-shadow:inset 0 0 0 2px var(--violet)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+
+<style>
+.top{position:sticky;top:0;z-index:10;background:rgba(17,11,34,.88);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.top .wrap{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:64px;flex-wrap:wrap}
+.logo{font-family:var(--display);font-size:30px;letter-spacing:.04em;text-decoration:none;color:var(--ink)}
+.logo span{color:var(--gold)}
+.top nav{display:flex;gap:22px;flex-wrap:wrap}
+.top nav a{color:var(--muted);text-decoration:none;font-family:var(--cond);font-weight:600;font-size:17px;padding:10px 0}
+.top nav a:hover{color:var(--ink)}
+@media(max-width:700px){.top nav{gap:14px}.top nav a{font-size:15px}}
+</style>
+<header class="top">
+  <div class="wrap">
+    <a class="logo" href="#top" aria-label="Mutant City home">Mutant <span>City</span></a>
+    <nav aria-label="Sections">
+      <a href="#powers">Powers</a>
+      <a href="#threats">Threats</a>
+      <a href="#rebuild">Rebuild</a>
+      <a href="#city">The city</a>
+      <a href="#roadmap">Roadmap</a>
+    </nav>
+  </div>
+</header>
+
+<style>
+.hero{position:relative;padding:clamp(40px,6vw,80px) 0 clamp(56px,7vw,96px);background:radial-gradient(ellipse at 70% 0%,#3b1f7a 0%,transparent 60%),var(--bg)}
+.hero .wrap{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(28px,4vw,56px);align-items:center}
+.hero h1{font-size:clamp(64px,9vw,120px);line-height:.92;color:var(--ink);text-shadow:4px 4px 0 var(--violet)}
+.hero h1 span{display:block;color:var(--gold);text-shadow:4px 4px 0 #6b2bd1}
+.tag{font-family:var(--cond);font-weight:700;font-size:clamp(22px,2.4vw,28px);line-height:1.2;margin:18px 0 14px}
+.hero .lede{color:var(--muted);max-width:44ch}
+.cta{display:flex;gap:14px;flex-wrap:wrap;margin-top:28px}
+.status{display:inline-block;margin-top:22px;font-family:var(--cond);font-weight:600;color:var(--muted);font-size:15px}
+.status b{color:var(--gold)}
+.splash{margin:0;position:relative}
+.splash img{display:block;width:100%;height:auto;border:3px solid var(--ink);box-shadow:12px 12px 0 var(--gold);transform:rotate(1deg)}
+@media(max-width:860px){.hero .wrap{grid-template-columns:minmax(0,1fr)}.splash{order:-1}.splash img{box-shadow:8px 8px 0 var(--gold)}}
+</style>
+<section class="hero" id="top">
+  <div class="wrap">
+    <div>
+      <h1>Mutant <span>City</span></h1>
+      <p class="tag">Roll your powers. Save the city. Rebuild what you broke.</p>
+      <p class="lede">A 4–8 player co-op superhero game in a Manhattan-scale city. Fight street gangs, bosses, titans and all-out wars as they randomly erupt, then help the city back on its feet to grow your hero.</p>
+      <div class="cta">
+        <a class="btn" href="#powers">&#9654; Roll a mutation</a>
+        <a class="btn ghost" href="#roadmap">See the roadmap</a>
+      </div>
+      <span class="status"><b>In development</b> · PC first · All PvE co-op</span>
+    </div>
+    <figure class="splash">
+      <img src="img/title-screen.webp" srcset="img/title-screen-1000.webp 1000w, img/title-screen.webp 1672w" sizes="(max-width:860px) 92vw, 680px" width="1672" height="941" alt="Mutant City title screen: four mutant heroes on a Hero HQ rooftop look over a burning Manhattan as a giant purple titan rises from the smoke">
+    </figure>
+  </div>
+</section>
+
+<style>
+.pillars{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px;margin-top:40px}
+.pillars article{background:var(--deep);border:2px solid var(--line);padding:24px 22px 26px;position:relative}
+.pillars article::before{content:"";position:absolute;inset:-2px auto auto -2px;width:46px;height:46px;background:var(--c);clip-path:polygon(0 0,100% 0,0 100%)}
+.pillars h3{font-size:28px;margin:8px 0 10px;color:var(--ink)}
+.pillars p{color:var(--muted);font-size:16px}
+@media(max-width:960px){.pillars{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.pillars{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band" id="game">
+  <div class="wrap">
+    <p class="label">The game</p>
+    <h2>A small squad in a massive living city</h2>
+    <p class="intro">Every mission is a tight co-op fight, but the city is shared by every player. Damage stays, threats grow where nobody defends, and the whole server rallies when a titan lands.</p>
+    <div class="pillars">
+      <article style="--c:var(--gold)"><h3>One-of-a-kind heroes</h3><p>A deep character creator plus random mutant powers. No two heroes look or play the same.</p></article>
+      <article style="--c:var(--ember)"><h3>Escalation you feel</h3><p>Thugs become bosses, bosses become mega bosses, and ignored districts can wake a titan.</p></article>
+      <article style="--c:var(--violet)"><h3>Fight, then rebuild</h3><p>Destruction is real. Rescue, repair and serve the city between fights to level up.</p></article>
+      <article style="--c:#5ad1ff"><h3>Feels like an MMO</h3><p>4–8 players per mission, thousands defending one city, with city-wide events for everyone at once.</p></article>
+    </div>
+  </div>
+</section>
+
+<style>
+#powers{background:linear-gradient(180deg,var(--deep),var(--bg))}
+.roller{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:clamp(24px,4vw,48px);align-items:start;margin-top:36px}
+.slots{display:grid;gap:12px}
+.slot{display:grid;grid-template-columns:150px minmax(0,1fr);gap:16px;align-items:center;background:var(--panel);border:2px solid var(--line);padding:14px 18px;min-height:76px}
+.slot dt{font-family:var(--cond);font-weight:700;color:var(--muted);font-size:16px}
+.slot dd{margin:0}
+.slot strong{display:block;font-family:var(--display);font-size:28px;letter-spacing:.03em;color:var(--gold);line-height:1.1}
+.slot small{color:var(--muted);font-size:15px}
+.slot.flash{animation:flash .45s ease-out}
+@keyframes flash{from{border-color:var(--gold);transform:translateX(6px)}to{border-color:var(--line);transform:none}}
+.side h3{font-size:32px;margin-bottom:10px}
+.side p{color:var(--muted);margin-bottom:14px}
+.side ul{margin:0 0 22px;padding-left:20px;color:var(--muted)}
+.side li{margin-bottom:6px}
+.combo{background:var(--bg);border:2px dashed var(--violet);padding:16px 18px;margin-bottom:22px}
+.combo b{font-family:var(--display);font-size:24px;letter-spacing:.03em;color:var(--ink);display:block}
+.combo span{color:var(--muted);font-size:15px}
+@media(max-width:860px){.roller{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:480px){.slot{grid-template-columns:minmax(0,1fr);gap:4px}}
+</style>
+<section class="band" id="powers">
+  <div class="wrap">
+    <p class="label">Heroes and powers</p>
+    <h2>Your powers are rolled, not picked</h2>
+    <p class="intro">Every hero gets a random mutation at creation. Your skill tree grows out of what you rolled, and mutation shards from bosses let you evolve it. Try a roll.</p>
+    <div class="roller">
+      <dl class="slots" id="slots" aria-live="polite"></dl>
+      <div class="side">
+        <div class="combo" id="combo"></div>
+        <button class="btn" id="roll" type="button">&#9889; Roll again</button>
+        <h3 style="margin-top:28px">Built from tags</h3>
+        <p>Every power carries tags like fire, area, control or mobility. Your tree is assembled from the tags you rolled, so combos like a fire and gravity "meteor drop" only exist for some heroes.</p>
+        <ul>
+          <li><b>Primary</b> branch for offense, <b>Secondary</b> for defense or support</li>
+          <li><b>Civic</b> branch earned by rebuilding the city</li>
+          <li>One free reroll at creation, rare reroll tokens later</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+.ladder{margin-top:40px;display:grid;gap:10px}
+.tier{display:grid;grid-template-columns:64px minmax(0,1.3fr) minmax(0,2fr);gap:18px;align-items:center;padding:14px 0;border-bottom:1px solid var(--line)}
+.tier .n{font-family:var(--display);font-size:46px;line-height:1;color:var(--c)}
+.tier h3{font-size:30px}
+.tier p{color:var(--muted);font-size:15px}
+.meter{height:14px;background:var(--deep);position:relative;margin-bottom:8px}
+.meter i{position:absolute;inset:0 auto 0 0;background:linear-gradient(90deg,var(--c),var(--ember));width:var(--w)}
+.meta{font-family:var(--cond);font-weight:600;color:var(--ink);font-size:15px;margin-bottom:2px}
+@media(max-width:700px){.tier{grid-template-columns:48px minmax(0,1fr)}.tier .n{font-size:36px}.tier>div:last-child{grid-column:2}}
+</style>
+<section class="band" id="threats">
+  <div class="wrap">
+    <p class="label">The threat ladder</p>
+    <h2>From street punks to city-killing titans</h2>
+    <p class="intro">The Threat Director rolls every fight from the state of the city: how dangerous each district has become, how strong your squad is, and which villain faction is winning. The longer a problem is ignored, the bigger it gets.</p>
+    <div class="ladder" id="ladder"></div>
+  </div>
+</section>
+
+<style>
+#rebuild{background:linear-gradient(180deg,rgba(17,11,34,.82),rgba(17,11,34,.96)),url(img/city-band.webp) center/cover}
+.loop{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;margin-top:40px;counter-reset:s}
+.loop li{list-style:none;padding:22px 22px 24px;background:rgba(34,23,74,.9);border:2px solid var(--line);margin-left:-2px;position:relative}
+.loop li::before{counter-increment:s;content:counter(s);font-family:var(--display);font-size:40px;color:var(--gold);line-height:1;display:block;margin-bottom:8px}
+.loop h3{font-size:28px;margin-bottom:8px}
+.loop p{color:var(--muted);font-size:16px}
+.loop li.hot{border-color:var(--gold);z-index:1}
+.jobs{display:flex;flex-wrap:wrap;gap:10px;margin-top:28px}
+.jobs span{font-family:var(--cond);font-weight:600;font-size:16px;padding:8px 14px;background:var(--bg);border:2px solid var(--violet)}
+@media(max-width:900px){.loop{grid-template-columns:repeat(2,minmax(0,1fr))}.loop li{margin:-2px 0 0 -2px}}
+@media(max-width:520px){.loop{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band" id="rebuild">
+  <div class="wrap">
+    <p class="label">Fight, then rebuild</p>
+    <h2>You broke it. You fix it. You level up.</h2>
+    <p class="intro">Buildings crack, crumble and fall as fights escalate, and the damage is saved for every player. After each battle comes a repair phase where heroes earn XP by putting the city back together.</p>
+    <ol class="loop">
+      <li><h3>Deploy</h3><p>Pick a hot spot on the city map, or drop into a fight already underway.</p></li>
+      <li class="hot"><h3>Fight</h3><p>Waves, elites and a boss. The block takes damage as the battle grows.</p></li>
+      <li class="hot"><h3>Rebuild</h3><p>A timed repair phase: lift beams, fuse rubble, rescue civilians, run the shelter.</p></li>
+      <li><h3>Grow</h3><p>XP, mutation shards and Civic perks. Your results change the city for everyone.</p></li>
+    </ol>
+    <div class="jobs" aria-label="Repair phase jobs">
+      <span>Rebuild with your powers</span><span>Serve at shelters</span><span>Rescue trapped civilians</span><span>Clear wrecks and fires</span><span>Restore power lines</span>
+    </div>
+  </div>
+</section>
+
+<style>
+.creator{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(28px,4vw,56px);align-items:start;margin-top:8px}
+.creator .big{font-family:var(--display);font-size:clamp(40px,5vw,60px);line-height:1;color:var(--gold);margin:22px 0 12px}
+.feat{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.feat div{background:var(--deep);border-left:4px solid var(--violet);padding:16px 18px}
+.feat h3{font-size:24px;margin-bottom:6px}
+.feat p{color:var(--muted);font-size:15px}
+@media(max-width:860px){.creator{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:520px){.feat{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band" id="creator">
+  <div class="wrap creator">
+    <div>
+      <p class="label">Character creator</p>
+      <h2>Inspired by City of Heroes, built to go further</h2>
+      <p class="big">Every slot. Every color.</p>
+      <p class="intro">Mix-and-match costume pieces on every slot, body sliders from tiny to hulking, materials from spandex to armor, and saved costumes for every occasion. Then your mutation starts changing how you look.</p>
+    </div>
+    <div class="feat">
+      <div><h3>Visible mutations</h3><p>Ember skin, frost crystals, floating debris. Your roll shows, and you set how much.</p></div>
+      <div><h3>A look that evolves</h3><p>Evolving a power unlocks new visual stages as your hero grows.</p></div>
+      <div><h3>Power styling</h3><p>Choose the color, shape and sound of every power effect.</p></div>
+      <div><h3>Emblem editor</h3><p>Layer shapes into a chest logo and wear it on capes, bases and banners.</p></div>
+      <div><h3>Beyond human</h3><p>Monstrous, robotic, elemental and animal-hybrid body types.</p></div>
+      <div><h3>Share codes</h3><p>Send a look to friends as a code, or show it off in the Hero HQ gallery.</p></div>
+    </div>
+  </div>
+</section>
+
+<style>
+#city{background:var(--deep)}
+.mmo{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;margin-top:40px}
+.mmo article{border-top:4px solid var(--gold);padding-top:16px}
+.mmo h3{font-size:26px;margin-bottom:8px}
+.mmo p{color:var(--muted);font-size:16px}
+.districts{margin-top:44px;display:flex;flex-wrap:wrap;gap:10px}
+.districts span{font-family:var(--cond);font-weight:700;font-size:16px;padding:8px 14px;background:var(--bg);color:var(--ink);border:2px solid var(--line)}
+.districts span b{color:var(--gold);font-weight:700;margin-right:6px}
+@media(max-width:900px){.mmo{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.mmo{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band" id="city">
+  <div class="wrap">
+    <p class="label">The city</p>
+    <h2>One Manhattan-sized city, shared by everyone</h2>
+    <p class="intro">A procedurally built island of about 60 km² on a real street grid, with rooftops, subway tunnels and the sky all in play. Missions are small; the city they happen in remembers everything.</p>
+    <div class="mmo">
+      <article><h3>City-wide events</h3><p>Titans and wars hit every player at once, with a countdown and a shared win or loss.</p></article>
+      <article><h3>Ghost heroes</h3><p>Other players' real heroes fight beside you as AI allies, even when they're offline.</p></article>
+      <article><h3>Hero HQ</h3><p>The social hub where everyone gathers to form squads and show off costumes.</p></article>
+      <article><h3>Live city feed</h3><p>Real headlines from other squads: titans downed, districts lost, districts saved.</p></article>
+      <article><h3>Supergroups</h3><p>Guilds with a shared base, an emblem and a home district to defend.</p></article>
+      <article><h3>Drop-in play</h3><p>Join any active fight straight from the map. Something is always happening.</p></article>
+    </div>
+    <div class="districts" aria-label="Planned districts">
+      <span><b>&#9632;</b>Financial District</span><span><b>&#9632;</b>Midtown</span><span><b>&#9632;</b>Harlem</span><span><b>&#9632;</b>The Docks</span><span><b>&#9632;</b>Central Park</span><span><b>&#9632;</b>and more to come</span>
+    </div>
+  </div>
+</section>
+
+<style>
+.road{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:40px}
+.road article{background:var(--panel);border:2px solid var(--line);padding:22px 20px 24px}
+.road article.now{border-color:var(--gold);box-shadow:6px 6px 0 var(--gold)}
+.road .when{font-family:var(--cond);font-weight:700;font-size:15px;color:var(--muted)}
+.road .now .when{color:var(--gold)}
+.road h3{font-size:28px;margin:6px 0 10px}
+.road ul{margin:0;padding-left:18px;color:var(--muted);font-size:15px}
+@media(max-width:960px){.road{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.road{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band" id="roadmap">
+  <div class="wrap">
+    <p class="label">Roadmap</p>
+    <h2>Built in four playable phases</h2>
+    <p class="intro">Each phase is playable on its own, and the next one starts only when the last one is fun.</p>
+    <div class="road">
+      <article class="now"><p class="when">Now</p><h3>1. Vertical slice</h3><ul><li>One 10-block district</li><li>Three power sets, one boss</li><li>Threat Director and repair phase</li></ul></article>
+      <article><p class="when">Next</p><h3>2. Go deeper</h3><ul><li>Character creator</li><li>Random power rolls</li><li>Mega bosses and factions</li></ul></article>
+      <article><p class="when">Later</p><h3>3. Share the city</h3><ul><li>Persistent shared city</li><li>Ghost heroes and Hero HQ</li><li>City feed and supergroups</li></ul></article>
+      <article><p class="when">Then</p><h3>4. Go big</h3><ul><li>More districts streaming in</li><li>Titans and all-out wars</li><li>Full Manhattan scale</li></ul></article>
+    </div>
+  </div>
+</section>
+
+<style>
+footer{border-top:1px solid var(--line);padding:44px 0 56px;background:#0b0718}
+footer .wrap{display:flex;gap:28px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+footer img{width:200px;height:auto}
+footer p{color:var(--muted);font-size:14px;max-width:52ch}
+</style>
+<footer>
+  <div class="wrap">
+    <a href="https://tinymana.games" aria-label="Tiny Mana Studios"><img src="img/tiny-mana-wordmark.png" alt="Tiny Mana Studios" width="900" height="230"></a>
+    <p>Mutant City is in development at Tiny Mana Studios. Everything shown is a work in progress and may change. © 2026 Tiny Mana Studios.</p>
+  </div>
+</footer>
+
+<script>
+{
+const pools = {
+  Origin: [['Lab accident','Faster cooldowns after every rescue'],['Cosmic','Glows in the dark, harder to knock down'],['Ancient bloodline','Bonus power when below half health'],['Tech-fused','Gadget slot unlocked from day one'],['Street mutation','Extra XP from repair work']],
+  Primary: [['Fire','Area burn, burst damage'],['Kinetic','Heavy hits, knockback'],['Ice','Slows, shatters, control'],['Psychic','Mind blasts, confusion'],['Sonic','Cone attacks, shield breaking'],['Gravity','Lift, crush, pull'],['Toxin','Damage over time, debuffs']],
+  Secondary: [['Force fields','Bubbles and barriers for the squad'],['Regeneration','Heal yourself mid-fight'],['Density','Turn to stone, shrug off hits'],['Healing aura','Keep the whole team standing'],['Time slow','Freeze moments, dodge anything']],
+  Movement: [['Flight','Rule the skyline'],['Super leap','Building to building in one bound'],['Super speed','Run the avenues, up the walls'],['Teleport','Blink between rooftops'],['Wall run','Parkour across the city']],
+  Quirk: [['Glass cannon','Huge damage, fragile'],['Unstable','Random power surges, good and bad'],['Heavy','Can\'t fly, crushes cars on landing'],['Magnetic','Debris sticks to you as armor'],['Twin','A short-lived echo copies your attacks']]
+};
+const combos = {Fire:{Gravity:'Meteor drop',Kinetic:'Firestorm punch'},Ice:{Gravity:'Glacier slam',Kinetic:'Shatter charge'},Psychic:{Gravity:'Mind lift'},Sonic:{Kinetic:'Thunderclap'},Toxin:{Fire:'Acid flare'}};
+const slots = document.getElementById('slots'), comboEl = document.getElementById('combo');
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function roll(){
+  const r = {};
+  for (const k in pools) r[k] = pick(pools[k]);
+  if (r.Secondary[0] === r.Primary[0]) r.Secondary = pools.Secondary[0];
+  slots.innerHTML = Object.keys(pools).map(k => `<div class="slot flash"><dt>${k === 'Quirk' ? 'Mutation quirk' : k + (k === 'Origin' || k === 'Movement' ? '' : ' power')}</dt><dd><strong>${esc(r[k][0])}</strong><small>${esc(r[k][1])}</small></dd></div>`).join('');
+  const p = r.Primary[0], c = (combos[p] || {})[pick(['Gravity','Kinetic','Fire'])];
+  comboEl.innerHTML = c
+    ? `<b>Combo unlocked: ${esc(c)}</b><span>Your tags open a skill-tree node most heroes never see.</span>`
+    : `<b>Your tree: ${esc(p)} + ${esc(r.Secondary[0])}</b><span>Beat bosses for mutation shards to graft new tags and unlock combos.</span>`;
+}
+document.getElementById('roll').addEventListener('click', roll);
+roll();
+
+const tiers = [
+  ['Street baddies','Swarms on a block','Always','Cars, windows, storefronts','Steady XP and constant trouble.',12,'#5ad1ff'],
+  ['Elites','A few every mission','Every mission','Light to medium','Shields, teleports and summons. They lead the squads.',26,'#7fa8ff'],
+  ['Bosses','Mission finale','Most missions','Building fronts','Unique mechanics and one or two phases.',44,'#9b5cff'],
+  ['Mega bosses','District-wide','A few a night','Buildings come down','The arena itself becomes the hazard. Bring the whole team.',64,'#c45cff'],
+  ['Titans','Several blocks','City-wide events','Whole streets leveled','Kaiju-scale, announced by tremors and sirens.',84,'#ff6a3d'],
+  ['All-out wars','Multiple districts','Rare, faction-triggered','City-wide','Fronts, objectives and waves. The biggest rebuild of all.',100,'#ffc72c']
+];
+document.getElementById('ladder').innerHTML = tiers.map((t, i) => `<div class="tier" style="--c:${t[6]};--w:${t[5]}%"><span class="n">${i + 1}</span><h3>${esc(t[0])}</h3><div><div class="meter" aria-hidden="true"><i></i></div><p class="meta">${esc(t[1])} · ${esc(t[2])} · ${esc(t[3])}</p><p>${esc(t[4])}</p></div></div>`).join('');
+}
+</script>
+</body>
+</html>
