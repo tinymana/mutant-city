@@ -47,6 +47,11 @@ func _run() -> void:
 	check(district.cars.size() >= 10, "district has parked cars (%d)" % district.cars.size())
 	check(district.intersections.size() == 18, "street grid has 18 intersections")
 	check(hero.is_on_floor() or hero.global_position.y < 3.0, "hero stands in the plaza")
+	check(district.props.size() >= 120, "street furniture placed (%d props)" % district.props.size())
+	var prop: Prop = district.props[0]
+	prop.take_hit({"damage": 9999.0, "point": prop.global_position + Vector3.LEFT})
+	await _frames(60)
+	check(prop.broken, "a %s breaks" % prop.kind)
 	hero.max_hp = 999999.0
 	hero.hp = 999999.0
 
@@ -118,6 +123,14 @@ func _run() -> void:
 	Input.action_release("interact")
 	check(b.intact_floors() >= 1, "holding E rebuilds floors (%d back)" % b.intact_floors())
 	check(int(game.stats["xp"]) > xp_before, "repair work earns XP")
+	var fixed_before := int(game.stats.get("props_fixed", 0))
+	for j in repair.jobs.duplicate():
+		if j["type"] == "cleanup" and int(j["node"]) == prop.block:
+			hero.global_position = j["pos"] + Vector3.UP * 0.5
+			Input.action_press("interact")
+			await _frames(260)
+			Input.action_release("interact")
+	check(not prop.broken, "the block clean-up restores the broken %s" % prop.kind)
 	repair.finish()
 	await _frames(5)
 	check(main.hud._debrief.visible, "debrief opens after the repair phase")

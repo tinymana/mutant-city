@@ -46,6 +46,18 @@ func _run() -> void:
 	hero.hp = 99999.0
 	await _wait(60)
 	if quick:
+		await _shot("02_street")
+		hero.global_position = main.district.intersections[7] + Vector3(-3, 0.5, 4)
+		hero._yaw = -0.6
+		hero._pitch = -0.05
+		await _wait(30)
+		await _shot("02b_corner")
+		hero.global_position += Vector3(0, 30, 0)
+		hero.flying = true
+		hero._pitch = -0.5
+		await _wait(20)
+		await _shot("02c_above")
+		hero.flying = false
 		var qb: Building = main.district.buildings[3]
 		qb.damage_floor(1, 99999.0, qb.global_position)
 		await _wait(40)

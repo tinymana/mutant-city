@@ -19,6 +19,7 @@ const FACADES := [
 var rng := RandomNumberGenerator.new()
 var buildings: Array[Building] = []
 var cars: Array[Car] = []
+var props: Array[Prop] = []
 var civilians: Array[Civilian] = []
 var intersections: Array[Vector3] = []
 var block_centers: Array[Vector3] = []
@@ -50,7 +51,7 @@ func generate(seed_value: int) -> void:
 		for i in COLS:
 			var c := Vector3(-inner_w * 0.5 + BLOCK * 0.5 + i * (BLOCK + STREET), 0, -inner_d * 0.5 + BLOCK * 0.5 + j * (BLOCK + STREET))
 			block_centers.append(c)
-			_block(c, block_centers.size() - 1 == plaza_index)
+			_block(c, block_centers.size() - 1 == plaza_index, block_centers.size() - 1)
 	_street_markings(street_x, street_z, inner_w, inner_d)
 	_parked_cars(street_x, street_z, inner_w, inner_d)
 	_harbor()
@@ -80,7 +81,7 @@ func _ground(inner_w: float, inner_d: float) -> void:
 	ground.add_child(mi)
 
 
-func _block(c: Vector3, plaza: bool) -> void:
+func _block(c: Vector3, plaza: bool, index: int) -> void:
 	var body := StaticBody3D.new()
 	body.collision_layer = Combat.WORLD
 	add_child(body)
@@ -92,16 +93,15 @@ func _block(c: Vector3, plaza: bool) -> void:
 	cs.position.y = 0.15
 	body.add_child(cs)
 	Comic.box(body, Vector3(BLOCK, 0.3, BLOCK), Color(0.62, 0.6, 0.66), Vector3(0, 0.15, 0))
-	for corner in [Vector3(-1, 0, -1), Vector3(1, 0, -1), Vector3(-1, 0, 1), Vector3(1, 0, 1)]:
-		_lamp(c + corner * (BLOCK * 0.5 - 1.0))
+	_street_furniture(c, index, plaza)
 	if plaza:
-		_plaza(c)
+		_plaza(c, index)
 		return
 	for sx in [-1.0, 1.0]:
 		for sz in [-1.0, 1.0]:
 			var lot := c + Vector3(sx * 8.5, 0.3, sz * 8.5)
 			if rng.randf() < 0.08:
-				_tree(lot)
+				_prop("tree", lot, rng.randf() * TAU, index)
 				continue
 			var b := Building.new()
 			add_child(b)
@@ -121,12 +121,22 @@ func _block(c: Vector3, plaza: bool) -> void:
 		civilians.append(civ)
 
 
-func _plaza(c: Vector3) -> void:
+func _plaza(c: Vector3, index: int) -> void:
 	hero_spawn = c + Vector3(0, 1.0, BLOCK * 0.5 + 4.0)
 	shelter_pos = c + Vector3(-6, 0.3, -4)
 	Comic.box(self, Vector3(BLOCK - 4, 0.12, BLOCK - 4), Color(0.36, 0.62, 0.36), c + Vector3(0, 0.36, 0), false)
-	for p in [Vector3(9, 0, 9), Vector3(-10, 0, 10), Vector3(11, 0, -8), Vector3(3, 0, -11), Vector3(-12, 0, 2)]:
-		_tree(c + p + Vector3(0, 0.3, 0))
+	for p in [Vector3(9, 0, 9), Vector3(-10, 0, 10), Vector3(11, 0, -8), Vector3(3, 0, -11), Vector3(-12, 0, 2), Vector3(12, 0, 1), Vector3(-4, 0, 11)]:
+		_prop("tree", c + p + Vector3(0, 0.4, 0), rng.randf() * TAU, index)
+	for p in [Vector3(5, 0, 5), Vector3(-6, 0, 6), Vector3(7, 0, -3)]:
+		_prop("bench", c + p + Vector3(0, 0.4, 0), rng.randf_range(-0.4, 0.4), index)
+	for p in [Vector3(0, 0, 4), Vector3(4, 0, 0), Vector3(-2, 0, -2)]:
+		_prop("planter", c + p + Vector3(0, 0.4, 0), 0.0, index)
+	# Hedges around the park lawn.
+	var hedge: Array = []
+	for side in [-1.0, 1.0]:
+		hedge.append({"size": Vector3(BLOCK - 8, 0.9, 0.9), "pos": c + Vector3(0, 0.8, side * (BLOCK * 0.5 - 2.5)), "color": Color(0.22, 0.48, 0.26)})
+		hedge.append({"size": Vector3(0.9, 0.9, BLOCK - 14), "pos": c + Vector3(side * (BLOCK * 0.5 - 2.5), 0.8, 0), "color": Color(0.22, 0.48, 0.26)})
+	Comic.merged(self, hedge)
 	# The relief shelter where heroes serve the city between fights.
 	var tent := Node3D.new()
 	add_child(tent)
@@ -149,28 +159,46 @@ func _plaza(c: Vector3) -> void:
 	tent.add_child(sign_label)
 
 
-func _tree(p: Vector3) -> void:
-	var t := StaticBody3D.new()
-	t.collision_layer = Combat.WORLD
-	add_child(t)
-	t.position = p
-	var cs := CollisionShape3D.new()
-	var cyl := CylinderShape3D.new()
-	cyl.radius = 0.4
-	cyl.height = 3.0
-	cs.shape = cyl
-	cs.position.y = 1.5
-	t.add_child(cs)
-	Comic.box(t, Vector3(0.5, 3.0, 0.5), Color(0.42, 0.28, 0.18), Vector3(0, 1.5, 0))
-	Comic.sphere(t, 2.0 + rng.randf() * 0.6, Color(0.28, 0.58, 0.3).lightened(rng.randf() * 0.15), Vector3(0, 4.0, 0))
+func _prop(kind: String, pos: Vector3, yaw: float, block_index: int) -> Prop:
+	var p := Prop.new()
+	add_child(p)
+	p.position = pos
+	p.rotation.y = yaw
+	p.setup(kind, rng, block_index)
+	p.remember_home()
+	props.append(p)
+	return p
 
 
-func _lamp(p: Vector3) -> void:
-	var l := Node3D.new()
-	add_child(l)
-	l.position = p + Vector3(0, 0.3, 0)
-	Comic.box(l, Vector3(0.18, 5.0, 0.18), Color(0.2, 0.22, 0.24), Vector3(0, 2.5, 0))
-	Comic.box(l, Vector3(0.7, 0.25, 0.4), Color(1.0, 0.9, 0.55), Vector3(0, 5.0, 0), false)
+## Lamps, traffic lights and a mix of street furniture along each side of a block.
+func _street_furniture(c: Vector3, index: int, plaza: bool) -> void:
+	var edge := BLOCK * 0.5 - 1.4
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			_prop("traffic", c + Vector3(sx * edge, 0.3, sz * edge), 0.0 if sz > 0.0 else PI, index)
+	var sides := [Vector3(0, 0, 1), Vector3(0, 0, -1), Vector3(1, 0, 0), Vector3(-1, 0, 0)]
+	var has_stop := rng.randf() < 0.4
+	var stop_side := rng.randi_range(0, 3)
+	var hydrants := 0
+	for si in 4:
+		var n: Vector3 = sides[si]
+		var along := Vector3(absf(n.z), 0, absf(n.x))
+		var yaw := atan2(n.x, n.z)
+		_prop("lamp", c + n * edge + Vector3(0, 0.3, 0), yaw, index)
+		if has_stop and si == stop_side:
+			_prop("busstop", c + n * (edge - 0.6) + along * 8.5 + Vector3(0, 0.3, 0), yaw, index)
+		var slots := [-11.5, -6.5, 4.5, 11.0] if not plaza else [-11.5, 11.0]
+		for t in slots:
+			if rng.randf() < 0.45:
+				continue
+			var kinds := ["bench", "trash", "trash", "newsbox", "mailbox", "planter", "hydrant"]
+			var k: String = kinds[rng.randi_range(0, kinds.size() - 1)]
+			if k == "hydrant":
+				if hydrants > 0:
+					k = "trash"
+				hydrants += 1
+			var inset := 0.0 if k == "bench" or k == "planter" else 0.3
+			_prop(k, c + n * (edge - inset) + along * t + Vector3(0, 0.3, 0), yaw, index)
 
 
 func _street_markings(street_x: Array[float], street_z: Array[float], inner_w: float, inner_d: float) -> void:
@@ -277,6 +305,14 @@ func _bounds() -> void:
 		cs.shape = shape
 		cs.position = d[0]
 		walls.add_child(cs)
+
+
+func broken_props(block_index: int) -> Array[Prop]:
+	var out: Array[Prop] = []
+	for p in props:
+		if p.block == block_index and p.broken:
+			out.append(p)
+	return out
 
 
 func destruction_fraction() -> float:

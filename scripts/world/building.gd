@@ -24,6 +24,10 @@ func build(size: Vector2, floor_count: int, color: Color, window_color: Color, r
 	footprint = size
 	base_color = color
 	front_dir = front
+	var fire_escape_side := 0.0
+	if floor_count >= 4 and rng.randf() < 0.6:
+		fire_escape_side = 1.0 if rng.randf() < 0.5 else -1.0
+	var lit_pattern := rng.randf()
 	for i in floor_count:
 		var f := FloorChunk.new()
 		var s := Vector3(size.x, FLOOR_H, size.y)
@@ -32,81 +36,153 @@ func build(size: Vector2, floor_count: int, color: Color, window_color: Color, r
 		_rest_y.append(f.position.y)
 		var shade := color.darkened(0.06) if i % 2 == 1 else color
 		f.setup(self, i, s, shade, 140.0 if i == 0 else 110.0)
-		_add_windows(f, s, window_color, rng, i == 0)
+		_add_detail(f, i, s, window_color, rng, fire_escape_side, lit_pattern)
+		if i == 0:
+			var shop := Storefront.new()
+			f.add_child(shop)
+			shop.position = Vector3(0, 0, front.z * s.z * 0.5)
+			shop.rotation.y = 0.0 if front.z > 0.0 else PI
+			shop.build(s.x, s.y, color, rng)
 		floors.append(f)
 	_build_roof(rng)
 	_build_rubble()
 
 
-func _add_windows(f: FloorChunk, s: Vector3, window_color: Color, rng: RandomNumberGenerator, ground: bool) -> void:
-	var h := s.y * (0.62 if ground else 0.42)
-	var y := -s.y * 0.08 if ground else 0.1
-	var lit := window_color if rng.randf() < 0.55 else window_color.darkened(0.55)
-	var glow := lit * 0.35 if lit == window_color else Color.BLACK
-	var mat := Comic.material(lit, false, true, 0.0, glow)
+## All of one floor's small parts in a single mesh: windows, mullions, the ledge at the floor
+## line, and fire escape landings. They fall with the floor and return when it is rebuilt.
+func _add_detail(f: FloorChunk, i: int, s: Vector3, window_color: Color, rng: RandomNumberGenerator, fe_side: float, lit_pattern: float) -> void:
+	var pieces: Array = []
+	var h := s.y * 0.44
+	var y := 0.15
+	var dark := window_color.darkened(0.6)
+	var mull := Comic.INK.lightened(0.18)
 	var faces := [
-		[Vector3(0, y, s.z * 0.5 + 0.03), Vector3(s.x * 0.84, h, 0.08)],
-		[Vector3(0, y, -s.z * 0.5 - 0.03), Vector3(s.x * 0.84, h, 0.08)],
-		[Vector3(s.x * 0.5 + 0.03, y, 0), Vector3(0.08, h, s.z * 0.84)],
-		[Vector3(-s.x * 0.5 - 0.03, y, 0), Vector3(0.08, h, s.z * 0.84)],
+		{"n": Vector3(0, 0, 1), "len": s.x, "off": s.z * 0.5},
+		{"n": Vector3(0, 0, -1), "len": s.x, "off": s.z * 0.5},
+		{"n": Vector3(1, 0, 0), "len": s.z, "off": s.x * 0.5},
+		{"n": Vector3(-1, 0, 0), "len": s.z, "off": s.x * 0.5},
 	]
 	for face in faces:
-		var mi := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = face[1]
-		mi.mesh = bm
-		mi.material_override = mat
-		mi.position = face[0]
-		f.add_child(mi)
-	# Window mullions: dark vertical strips that read as separate windows.
-	var mull := Comic.material(Comic.INK.lightened(0.15), false)
-	var count := int(s.x / 2.6)
-	for k in range(1, count):
-		var x := -s.x * 0.42 + s.x * 0.84 * float(k) / count
-		for z_sign in [1.0, -1.0]:
-			var m := MeshInstance3D.new()
-			var bm := BoxMesh.new()
-			bm.size = Vector3(0.22, h + 0.04, 0.1)
-			m.mesh = bm
-			m.material_override = mull
-			m.position = Vector3(x, y, z_sign * (s.z * 0.5 + 0.06))
-			f.add_child(m)
+		var n: Vector3 = face["n"]
+		if i == 0 and n.is_equal_approx(front_dir):
+			continue
+		var length: float = face["len"]
+		var count := maxi(2, int(length / 2.7))
+		var along := Vector3(absf(n.z), 0, absf(n.x))
+		for k in count:
+			var t := -length * 0.42 + length * 0.84 * (k + 0.5) / count
+			var lit := fmod(lit_pattern * 37.0 + k * 1.7 + i * 2.3, 1.0) < 0.55
+			var win := window_color if lit else dark
+			var wsize := along * (length * 0.84 / count - 0.32) + Vector3(0, h, 0) + n.abs() * 0.08
+			pieces.append({"size": wsize, "pos": n * (float(face["off"]) + 0.03) + along * t + Vector3(0, y, 0), "color": win, "glow": 0.35 if lit else 0.0})
+			# Sill under each window.
+			pieces.append({"size": along * (length * 0.84 / count - 0.1) + Vector3(0, 0.12, 0) + n.abs() * 0.22, "pos": n * (float(face["off"]) + 0.1) + along * t + Vector3(0, y - h * 0.5 - 0.06, 0), "color": base_color.lightened(0.2)})
+		for k in range(count + 1):
+			var t := -length * 0.42 + length * 0.84 * float(k) / count
+			pieces.append({"size": along * 0.24 + Vector3(0, h + 0.1, 0) + n.abs() * 0.12, "pos": n * (float(face["off"]) + 0.06) + along * t + Vector3(0, y, 0), "color": mull})
+	# The ledge along the floor line gives every storey an inked edge.
+	pieces.append({"size": Vector3(s.x + 0.36, 0.24, s.z + 0.36), "pos": Vector3(0, -s.y * 0.5 + 0.12, 0), "color": base_color.darkened(0.32)})
+	if fe_side != 0.0 and i >= 1:
+		var x := fe_side * (s.x * 0.5 + 0.7)
+		var iron := Color(0.16, 0.14, 0.18)
+		pieces.append({"size": Vector3(1.3, 0.12, 3.8), "pos": Vector3(x, -s.y * 0.5 + 0.12, 0), "color": iron})
+		pieces.append({"size": Vector3(0.07, 0.07, 3.8), "pos": Vector3(x + fe_side * 0.62, -s.y * 0.5 + 1.1, 0), "color": iron})
+		for z in [-1.85, -0.6, 0.6, 1.85]:
+			pieces.append({"size": Vector3(0.07, 1.0, 0.07), "pos": Vector3(x + fe_side * 0.62, -s.y * 0.5 + 0.6, z), "color": iron})
+		pieces.append({"size": Vector3(0.55, 0.08, 4.0), "pos": Vector3(x - fe_side * 0.2, -s.y * 0.5 - s.y * 0.5 + 0.12, 0.2), "rot": Vector3(-0.72, 0, 0), "color": iron})
+	Comic.merged(f, pieces)
 
 
 func _build_roof(rng: RandomNumberGenerator) -> void:
 	_roof = Node3D.new()
 	add_child(_roof)
 	_roof.position.y = FLOOR_H * floors.size()
-	Comic.box(_roof, Vector3(footprint.x + 0.4, 0.5, footprint.y + 0.4), base_color.darkened(0.3), Vector3(0, 0.25, 0))
-	if rng.randf() < 0.55:
-		# A classic Manhattan water tower.
-		var tower := Node3D.new()
-		_roof.add_child(tower)
-		tower.position = Vector3(rng.randf_range(-footprint.x * 0.25, footprint.x * 0.25), 0.5, rng.randf_range(-footprint.y * 0.25, footprint.y * 0.25))
-		for leg in [Vector3(-0.8, 1.0, -0.8), Vector3(0.8, 1.0, -0.8), Vector3(-0.8, 1.0, 0.8), Vector3(0.8, 1.0, 0.8)]:
-			Comic.box(tower, Vector3(0.18, 2.0, 0.18), Color(0.25, 0.2, 0.25), leg)
-		var tank := MeshInstance3D.new()
-		var cyl := CylinderMesh.new()
-		cyl.top_radius = 1.25
-		cyl.bottom_radius = 1.25
-		cyl.height = 2.4
-		cyl.radial_segments = 14
-		tank.mesh = cyl
-		tank.material_override = Comic.material(Color(0.55, 0.36, 0.24), true, false, 0.05)
-		tank.position = Vector3(0, 3.2, 0)
-		tower.add_child(tank)
-		var cone := MeshInstance3D.new()
-		var cm := CylinderMesh.new()
-		cm.top_radius = 0.05
-		cm.bottom_radius = 1.35
-		cm.height = 0.9
-		cm.radial_segments = 14
-		cone.mesh = cm
-		cone.material_override = Comic.material(Color(0.38, 0.26, 0.2), true, false, 0.05)
-		cone.position = Vector3(0, 4.85, 0)
-		tower.add_child(cone)
-	else:
-		Comic.box(_roof, Vector3(2.4, 1.4, 2.0), Color(0.6, 0.58, 0.62), Vector3(rng.randf_range(-2, 2), 1.2, rng.randf_range(-2, 2)))
+	var pieces: Array = []
+	var trim := base_color.darkened(0.3)
+	# Parapet walls and a cornice.
+	pieces.append({"size": Vector3(footprint.x + 0.6, 0.35, footprint.y + 0.6), "pos": Vector3(0, 0.17, 0), "color": trim.darkened(0.15)})
+	pieces.append({"size": Vector3(footprint.x + 0.3, 0.9, 0.3), "pos": Vector3(0, 0.75, footprint.y * 0.5), "color": trim})
+	pieces.append({"size": Vector3(footprint.x + 0.3, 0.9, 0.3), "pos": Vector3(0, 0.75, -footprint.y * 0.5), "color": trim})
+	pieces.append({"size": Vector3(0.3, 0.9, footprint.y), "pos": Vector3(footprint.x * 0.5, 0.75, 0), "color": trim})
+	pieces.append({"size": Vector3(0.3, 0.9, footprint.y), "pos": Vector3(-footprint.x * 0.5, 0.75, 0), "color": trim})
+	# AC units, vents and a stair hut.
+	for k in rng.randi_range(1, 3):
+		var p := Vector3(rng.randf_range(-footprint.x * 0.3, footprint.x * 0.3), 0.75, rng.randf_range(-footprint.y * 0.3, footprint.y * 0.3))
+		pieces.append({"size": Vector3(1.6, 1.0, 1.2), "pos": p, "color": Color(0.72, 0.72, 0.76)})
+		pieces.append({"size": Vector3(1.0, 0.08, 0.8), "pos": p + Vector3(0, 0.52, 0), "color": Color(0.3, 0.3, 0.34)})
+	for k in rng.randi_range(1, 3):
+		var p := Vector3(rng.randf_range(-footprint.x * 0.4, footprint.x * 0.4), 0.9, rng.randf_range(-footprint.y * 0.4, footprint.y * 0.4))
+		pieces.append({"size": Vector3(0.3, 1.2, 0.3), "pos": p, "color": Color(0.5, 0.5, 0.55)})
+	if rng.randf() < 0.5:
+		pieces.append({"size": Vector3(3.0, 2.6, 2.6), "pos": Vector3(-footprint.x * 0.22, 1.6, footprint.y * 0.18), "color": trim.lightened(0.1)})
+	Comic.merged(_roof, pieces)
+	if rng.randf() < 0.5:
+		_water_tower(rng)
+	elif rng.randf() < 0.45 and floors.size() <= 8:
+		_billboard(rng)
+
+
+func _water_tower(rng: RandomNumberGenerator) -> void:
+	var tower := Node3D.new()
+	_roof.add_child(tower)
+	tower.position = Vector3(rng.randf_range(-footprint.x * 0.2, footprint.x * 0.2), 0.35, rng.randf_range(-footprint.y * 0.2, footprint.y * 0.2))
+	var legs: Array = []
+	for leg in [Vector3(-0.8, 1.0, -0.8), Vector3(0.8, 1.0, -0.8), Vector3(-0.8, 1.0, 0.8), Vector3(0.8, 1.0, 0.8)]:
+		legs.append({"size": Vector3(0.18, 2.0, 0.18), "pos": leg, "color": Color(0.25, 0.2, 0.25)})
+	legs.append({"size": Vector3(2.4, 0.15, 2.4), "pos": Vector3(0, 2.0, 0), "color": Color(0.3, 0.24, 0.24)})
+	Comic.merged(tower, legs)
+	var tank := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 1.25
+	cyl.bottom_radius = 1.25
+	cyl.height = 2.4
+	cyl.radial_segments = 14
+	tank.mesh = cyl
+	tank.material_override = Comic.material(Color(0.55, 0.36, 0.24), true, false, 0.05)
+	tank.position = Vector3(0, 3.25, 0)
+	tower.add_child(tank)
+	var cone := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.05
+	cm.bottom_radius = 1.35
+	cm.height = 0.9
+	cm.radial_segments = 14
+	cone.mesh = cm
+	cone.material_override = Comic.material(Color(0.38, 0.26, 0.2), true, false, 0.05)
+	cone.position = Vector3(0, 4.9, 0)
+	tower.add_child(cone)
+
+
+## A rooftop billboard with an in-world ad (a few Tiny Mana easter eggs among them).
+func _billboard(rng: RandomNumberGenerator) -> void:
+	const ADS := [
+		["ZAP! COLA", Color(0.9, 0.15, 0.15)], ["CAPY KART", Color(0.2, 0.6, 0.9)], ["DRINK MANA", Color(0.45, 0.2, 0.75)],
+		["BATTLE MAGE", Color(0.25, 0.2, 0.55)], ["SIEGE INFINITY", Color(0.55, 0.15, 0.1)], ["HERO INSURANCE", Color(0.15, 0.5, 0.35)],
+	]
+	var ad: Array = ADS[rng.randi_range(0, ADS.size() - 1)]
+	var board := Node3D.new()
+	_roof.add_child(board)
+	board.position = Vector3(0, 0.35, 0)
+	board.rotation.y = 0.0 if front_dir.z > 0.0 else PI
+	var w := minf(footprint.x * 0.8, 9.0)
+	Comic.merged(board, [
+		{"size": Vector3(0.2, 3.0, 0.2), "pos": Vector3(-w * 0.35, 1.5, 0), "color": Color(0.25, 0.25, 0.3)},
+		{"size": Vector3(0.2, 3.0, 0.2), "pos": Vector3(w * 0.35, 1.5, 0), "color": Color(0.25, 0.25, 0.3)},
+		{"size": Vector3(w, 2.6, 0.25), "pos": Vector3(0, 4.2, 0), "color": ad[1]},
+		{"size": Vector3(w + 0.2, 0.18, 0.4), "pos": Vector3(0, 2.85, 0.1), "color": Color(0.2, 0.2, 0.24)},
+	])
+	var label := Label3D.new()
+	label.text = ad[0]
+	label.font = Comic.font()
+	label.font_size = 160
+	label.pixel_size = 0.01
+	label.outline_size = 28
+	label.outline_modulate = Comic.INK
+	label.modulate = Color(1.0, 0.9, 0.3)
+	label.position = Vector3(0, 4.2, 0.14)
+	label.width = w * 90.0
+	label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	board.add_child(label)
 
 
 func _build_rubble() -> void:

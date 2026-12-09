@@ -43,6 +43,11 @@ func start() -> void:
 	for c in district.cars:
 		if is_instance_valid(c) and c.is_wreck and not c.cleared:
 			_add_job("clear", c, c.global_position, 1)
+	for bi in district.block_centers.size():
+		var broken := district.broken_props(bi)
+		if not broken.is_empty():
+			var steps := clampi(int(ceil(broken.size() / 2.0)), 1, 5)
+			_add_job("cleanup", bi, broken[0].home_position(), steps)
 	collapsed.shuffle()
 	var to_trap := clampi(collapsed.size(), 1, 4)
 	for k in to_trap:
@@ -58,7 +63,7 @@ func start() -> void:
 	progress.emit(done_steps, total_steps, time_left)
 
 
-func _add_job(type: String, node: Node, pos: Vector3, steps: int) -> void:
+func _add_job(type: String, node: Variant, pos: Vector3, steps: int) -> void:
 	var job := {"type": type, "node": node, "pos": pos, "steps": steps, "marker": _marker(pos, type, steps)}
 	jobs.append(job)
 	total_steps += steps
@@ -68,7 +73,7 @@ func _marker(pos: Vector3, type: String, steps: int) -> Node3D:
 	var m := Node3D.new()
 	district.add_child(m)
 	m.global_position = pos
-	var color: Color = {"rebuild": Color(1.0, 0.8, 0.1), "clear": Color(1.0, 0.5, 0.2), "rescue": Color(0.4, 1.0, 0.5), "serve": Color(0.45, 0.8, 1.0)}[type]
+	var color: Color = {"rebuild": Color(1.0, 0.8, 0.1), "clear": Color(1.0, 0.5, 0.2), "rescue": Color(0.4, 1.0, 0.5), "serve": Color(0.45, 0.8, 1.0), "cleanup": Color(0.85, 0.6, 1.0)}[type]
 	var beam := MeshInstance3D.new()
 	var cm := CylinderMesh.new()
 	cm.top_radius = 0.5
@@ -115,6 +120,8 @@ func _label_text(label: Label3D, type: String, steps: int) -> void:
 			label.text = "RESCUE!"
 		"serve":
 			label.text = "SERVE ×%d" % steps
+		"cleanup":
+			label.text = "FIX THE BLOCK ×%d" % steps
 
 
 func _speed(type: String) -> float:
@@ -134,7 +141,7 @@ func _speed(type: String) -> float:
 
 
 func _need(type: String) -> float:
-	return {"rebuild": 1.4, "clear": 1.6, "rescue": 2.0, "serve": 1.2}[type]
+	return {"rebuild": 1.4, "clear": 1.6, "rescue": 2.0, "serve": 1.2, "cleanup": 1.3}[type]
 
 
 func _verb(type: String) -> String:
@@ -146,6 +153,8 @@ func _verb(type: String) -> String:
 			return "DOUSE & CLEAR" if p == "hydro" else "CLEAR WRECK"
 		"rescue":
 			return "DIG OUT"
+		"cleanup":
+			return "FIX STREET (LAMPS, HYDRANTS, TREES)"
 	return "HAND OUT SUPPLIES"
 
 
@@ -216,6 +225,14 @@ func _complete_step(job: Dictionary) -> void:
 			xp = 25
 			Game.bump("rescued")
 			Comic.sfx(get_tree(), pos + Vector3.UP * 3.0, "SAVED!", Color(0.4, 1.0, 0.5), 120)
+		"cleanup":
+			var broken := district.broken_props(int(job["node"]))
+			var per := int(ceil(broken.size() / maxf(1.0, float(job["steps"]))))
+			for k in mini(per, broken.size()):
+				broken[k].restore()
+			xp = 8
+			Game.bump("props_fixed", mini(per, broken.size()))
+			Comic.sfx(get_tree(), pos + Vector3.UP * 2.0, "GOOD AS NEW!", Color(0.85, 0.6, 1.0), 90)
 		"serve":
 			xp = 10
 			Game.bump("served")

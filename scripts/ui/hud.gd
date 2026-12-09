@@ -500,6 +500,7 @@ func show_debrief() -> void:
 		["Floors knocked down", str(s.get("floors_lost", 0))],
 		["Floors rebuilt", str(s.get("floors_rebuilt", 0))],
 		["Wrecks cleared", str(s.get("cleared", 0))],
+		["Street fixes", str(s.get("props_fixed", 0))],
 		["Residents rescued", str(s.get("rescued", 0))],
 		["Shelter visits", str(s.get("served", 0))],
 		["City restored", "%d%%" % restored],

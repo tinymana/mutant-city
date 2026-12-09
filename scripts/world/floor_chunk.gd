@@ -86,6 +86,9 @@ func _show_state(s: int) -> void:
 			mesh.scale = Vector3(0.97, 0.94, 0.97)
 			mesh.rotation = Vector3(randf_range(-0.03, 0.03), 0, randf_range(-0.03, 0.03))
 			_start_smoke()
+	for c in get_children():
+		if c.has_method("on_floor_state"):
+			c.on_floor_state(s)
 
 
 func _start_smoke() -> void:

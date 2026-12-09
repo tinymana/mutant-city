@@ -12,10 +12,18 @@ render_mode specular_disabled;
 uniform vec4 albedo : source_color = vec4(1.0);
 uniform vec4 emission_color : source_color = vec4(0.0, 0.0, 0.0, 1.0);
 uniform float dot_scale = 5.0;
+uniform bool use_vertex_color = false;
+
+varying float glow;
+
+void vertex() {
+	glow = use_vertex_color ? CUSTOM0.w : 0.0;
+}
 
 void fragment() {
-	ALBEDO = albedo.rgb;
-	EMISSION = emission_color.rgb;
+	vec3 base = use_vertex_color ? COLOR.rgb : albedo.rgb;
+	ALBEDO = base;
+	EMISSION = emission_color.rgb + base * glow;
 }
 
 void light() {
@@ -42,9 +50,13 @@ render_mode unshaded, cull_front, depth_draw_opaque;
 uniform vec4 ink : source_color = vec4(0.05, 0.04, 0.08, 1.0);
 uniform float thickness = 0.04;
 uniform bool box_mode = false;
+uniform bool merged_mode = false;
 
 void vertex() {
-	if (box_mode) {
+	if (merged_mode) {
+		// Each merged box stores its own center, so the hull grows from that box's middle.
+		VERTEX += sign(VERTEX - CUSTOM0.xyz) * thickness;
+	} else if (box_mode) {
 		VERTEX += sign(VERTEX) * thickness;
 	} else {
 		VERTEX += NORMAL * thickness;
@@ -101,6 +113,77 @@ static func glow_material(color: Color) -> StandardMaterial3D:
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_cache[key] = m
 	return m
+
+
+static var _merged_mat: ShaderMaterial
+static var _merged_flat: ShaderMaterial
+
+
+## One material for every merged detail mesh: colors come from the vertices.
+static func merged_material(outline := true) -> ShaderMaterial:
+	if outline and _merged_mat:
+		return _merged_mat
+	if not outline and _merged_flat:
+		return _merged_flat
+	var base := material(Color.WHITE, false)
+	var m: ShaderMaterial = base.duplicate()
+	m.set_shader_parameter("use_vertex_color", true)
+	if outline:
+		var o := ShaderMaterial.new()
+		o.shader = _outline
+		o.set_shader_parameter("thickness", 0.035)
+		o.set_shader_parameter("merged_mode", true)
+		m.next_pass = o
+		_merged_mat = m
+	else:
+		_merged_flat = m
+	return m
+
+
+## Builds many boxes as ONE mesh (one draw call), each with its own color, glow and ink
+## outline. pieces: Array of {size: Vector3, pos: Vector3, color: Color, glow: float, rot: Vector3}.
+static func merged(parent: Node3D, pieces: Array, outline := true) -> MeshInstance3D:
+	if pieces.is_empty():
+		return null
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_custom_format(0, SurfaceTool.CUSTOM_RGBA_FLOAT)
+	for p in pieces:
+		var size: Vector3 = p["size"]
+		var basis := Basis.from_euler(p.get("rot", Vector3.ZERO))
+		var center: Vector3 = p["pos"]
+		var color: Color = p["color"]
+		var g := float(p.get("glow", 0.0))
+		var h := size * 0.5
+		var faces := [
+			[Vector3(1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, 1)],
+			[Vector3(-1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, -1)],
+			[Vector3(0, 1, 0), Vector3(0, 0, 1), Vector3(1, 0, 0)],
+			[Vector3(0, -1, 0), Vector3(0, 0, -1), Vector3(1, 0, 0)],
+			[Vector3(0, 0, 1), Vector3(0, 1, 0), Vector3(-1, 0, 0)],
+			[Vector3(0, 0, -1), Vector3(0, 1, 0), Vector3(1, 0, 0)],
+		]
+		for f in faces:
+			var n: Vector3 = f[0]
+			var u: Vector3 = f[1]
+			var v: Vector3 = f[2]
+			var c := n * h
+			var du := u * h
+			var dv := v * h
+			var quad := [c - du - dv, c - du + dv, c + du + dv, c + du - dv]
+			var order := [0, 1, 2, 0, 2, 3]
+			if n.dot(u.cross(v)) < 0.0:
+				order = [0, 2, 1, 0, 3, 2]
+			for k in order:
+				st.set_color(color.srgb_to_linear())
+				st.set_normal(basis * n)
+				st.set_custom(0, Color(center.x, center.y, center.z, g))
+				st.add_vertex(center + basis * quad[k])
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = merged_material(outline)
+	parent.add_child(mi)
+	return mi
 
 
 static func box(parent: Node3D, size: Vector3, color: Color, pos := Vector3.ZERO, outline := true) -> MeshInstance3D:
