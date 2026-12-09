@@ -46,10 +46,13 @@ a:focus-visible,button:focus-visible{outline:4px solid var(--gold);outline-offse
 .panel{position:relative;border:4px solid var(--ink);background:var(--night);box-shadow:7px 7px 0 var(--ink);overflow:hidden}
 .panel.dots::after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(rgba(255,255,255,.07) 1.2px,transparent 1.6px) 0 0/9px 9px}
 .cap{display:inline-block;background:var(--gold);color:var(--ink);border:3px solid var(--ink);padding:6px 12px;font-size:15px;text-transform:uppercase;letter-spacing:.02em;box-shadow:3px 3px 0 var(--ink)}
-.bubble{position:relative;background:var(--white);color:var(--ink);border:3px solid var(--ink);border-radius:26px;padding:12px 18px;font-size:16px;line-height:1.35}
-.bubble::before,.bubble::after{content:"";position:absolute;width:0;height:0;border-style:solid}
-.bubble::before{left:28px;bottom:-22px;border-width:22px 22px 0 0;border-color:var(--ink) transparent transparent}
-.bubble::after{left:31px;bottom:-15px;border-width:16px 16px 0 0;border-color:var(--white) transparent transparent}
+.bubble{position:relative;background:var(--white);color:var(--ink);border:3px solid var(--ink);border-radius:999px;padding:14px 26px;font-size:15px;line-height:1.3;text-transform:uppercase;text-align:center;letter-spacing:.01em}
+.bubble::after{content:"";position:absolute;left:var(--tx,34px);bottom:-33px;width:40px;height:36px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 36'%3E%3Cpath d='M4 0C12 13 11 25 2 34C19 29 30 17 36 0' fill='%23fff' stroke='%230d0a14' stroke-width='3.2' stroke-linejoin='round'/%3E%3C/svg%3E") 0 0/100% 100% no-repeat}
+.bubble.right::after{left:auto;right:var(--tx,34px);transform:scaleX(-1)}
+.bubble.long{border-radius:38px/32px;padding:16px 22px}
+.shout{display:inline-block;font-family:var(--display);font-size:22px;letter-spacing:.05em;color:var(--ink);background:var(--white);border:3px solid var(--ink);padding:6px 16px;box-shadow:4px 4px 0 var(--ink)}
+.radio{display:inline-block;background:var(--white);color:var(--ink);border:3px dashed var(--ink);padding:8px 14px;font-size:15px;text-transform:uppercase;box-shadow:3px 3px 0 var(--ink)}
+.radio b{color:var(--red)}
 .sfx{position:absolute;font-family:var(--display);color:var(--gold);-webkit-text-stroke:3px var(--ink);paint-order:stroke fill;text-shadow:5px 5px 0 var(--red);transform:rotate(-8deg);pointer-events:none;line-height:1}
 .burst{display:grid;place-items:center;text-align:center;font-family:var(--display);color:var(--white);background:var(--red);clip-path:polygon(50% 0,61% 22%,85% 8%,78% 34%,100% 42%,80% 58%,94% 84%,67% 76%,58% 100%,45% 78%,22% 94%,24% 68%,0 60%,20% 44%,6% 18%,33% 24%);padding:26px}
 .btn{white-space:nowrap;display:inline-flex;align-items:center;gap:10px;min-height:52px;padding:0 26px;font-family:var(--display);font-size:26px;letter-spacing:.05em;text-decoration:none;color:var(--ink);background:var(--gold);border:4px solid var(--ink);box-shadow:5px 5px 0 var(--ink);cursor:pointer;transition:transform .12s,box-shadow .12s}
@@ -94,7 +97,7 @@ a:focus-visible,button:focus-visible{outline:4px solid var(--gold);outline-offse
 .splash .wrap.art{min-height:clamp(380px,60vh,640px)}
 .meanwhile{position:absolute;left:max(4vw,14px);top:0;font-size:17px}
 .logo{position:absolute;right:max(3vw,10px);top:clamp(10px,4vh,48px);width:min(46vw,620px);height:auto;filter:drop-shadow(6px 6px 0 rgba(13,10,20,.85))}
-.say{position:absolute;left:30%;top:clamp(90px,24vh,240px);max-width:250px;transform:rotate(-2deg)}
+.say{position:absolute;left:29%;top:clamp(70px,20vh,200px);max-width:270px;transform:rotate(-2deg)}
 .boom{position:absolute;right:4%;bottom:0;width:150px;height:150px;font-size:21px;line-height:1;transform:rotate(8deg)}
 .tagline{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:18px;align-items:stretch}
 .tagline .panel{padding:22px 24px;background:var(--paper);color:var(--ink)}
@@ -170,7 +173,7 @@ a:focus-visible,button:focus-visible{outline:4px solid var(--gold);outline-offse
 @keyframes pop{0%{transform:scale(.94) rotate(-1deg)}70%{transform:scale(1.03)}100%{transform:none}}
 .hero-pane{aspect-ratio:4/5;background:url(img/panel-hero.webp) center/cover}
 .hero-pane .bubble{position:absolute;left:14px;right:14px;top:14px}
-.hero-pane .bubble b{font-family:var(--display);font-weight:400;font-size:24px;letter-spacing:.04em;display:block;color:var(--violet)}
+.hero-pane .bubble b{font-family:var(--display);font-weight:400;font-size:24px;letter-spacing:.04em;display:block;color:var(--violet);text-transform:none}
 .hero-pane .btn{position:absolute;left:50%;bottom:16px;transform:translateX(-50%)}
 .hero-pane .btn:hover{transform:translate(-50%,-2px)}
 .tags{margin-top:16px;padding:16px 18px;background:var(--paper);color:var(--ink);font-weight:400}
@@ -185,7 +188,7 @@ a:focus-visible,button:focus-visible{outline:4px solid var(--gold);outline-offse
     <div class="roller">
       <div class="panel dots" style="background:var(--violet)"><dl class="slots" id="slots" aria-live="polite"></dl></div>
       <div>
-        <div class="panel hero-pane"><p class="bubble" id="combo"></p><button class="btn" id="roll" type="button">&#9889; Roll!</button></div>
+        <div class="panel hero-pane"><p class="bubble long" id="combo" style="--tx:38%"></p><button class="btn" id="roll" type="button">&#9889; Roll!</button></div>
         <div class="panel tags"><h3>Built from tags</h3><p>Every power carries tags like fire, area or mobility, and your tree is built from them.</p><ul><li>Primary branch for offense, Secondary for defense or support</li><li>Civic branch earned by rebuilding the city</li><li>A free reroll at creation, rare tokens later</li></ul></div>
       </div>
     </div>
@@ -250,10 +253,9 @@ a:focus-visible,button:focus-visible{outline:4px solid var(--gold);outline-offse
 .loop li.hot::before{color:var(--white)}
 .loop h3{font-size:30px;color:var(--violet);margin-bottom:6px}
 .loop p{font-weight:400;font-size:16px;padding-right:20px}
-.jobs{display:flex;flex-wrap:wrap;gap:22px 16px;margin-top:26px;padding-bottom:12px}
-.jobs .bubble{font-size:15px;padding:8px 14px}
-.jobs .bubble:nth-child(even){transform:rotate(1.5deg)}
-.jobs .bubble:nth-child(odd){transform:rotate(-1.5deg)}
+.jobs{display:flex;flex-wrap:wrap;gap:16px;margin-top:26px}
+.jobs .shout:nth-child(even){transform:rotate(1.5deg);background:var(--gold)}
+.jobs .shout:nth-child(odd){transform:rotate(-1.5deg)}
 @media(max-width:900px){.loop{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:520px){.loop{grid-template-columns:minmax(0,1fr)}}
 </style>
@@ -267,7 +269,7 @@ a:focus-visible,button:focus-visible{outline:4px solid var(--gold);outline-offse
       <li class="panel"><h3>Grow</h3><p>XP, mutation shards and Civic perks. Your results change the city.</p></li>
     </ol>
     <div class="jobs" aria-label="Repair phase jobs">
-      <p class="bubble">Rebuild with your powers!</p><p class="bubble">Serve at the shelter!</p><p class="bubble">Rescue trapped civilians!</p><p class="bubble">Clear wrecks and fires!</p><p class="bubble">Restore the power lines!</p>
+      <span class="shout">Rebuild with your powers!</span><span class="shout">Serve at the shelter!</span><span class="shout">Rescue trapped civilians!</span><span class="shout">Clear wrecks and fires!</span><span class="shout">Restore the power lines!</span>
     </div>
   </div>
 </section>
@@ -304,7 +306,7 @@ a:focus-visible,button:focus-visible{outline:4px solid var(--gold);outline-offse
 <style>
 .city{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:16px}
 .city .harbor{min-height:340px;background:url(img/panel-harbor.webp) 40% center/cover}
-.city .harbor .bubble{position:absolute;left:14px;top:14px;max-width:230px}
+.city .harbor .radio{position:absolute;left:14px;top:14px;max-width:250px}
 .mmo{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
 .mmo .panel{padding:14px 16px 16px;background:var(--night)}
 .mmo h3{font-size:25px;color:var(--gold);margin-bottom:4px}
@@ -320,7 +322,7 @@ a:focus-visible,button:focus-visible{outline:4px solid var(--gold);outline-offse
   <div class="wrap">
     <header><span class="cap">Chapter 6</span><h2>One Manhattan-sized city, shared by everyone</h2><p class="intro">A procedurally built island of about 60 km² on a real street grid, with rooftops, subway tunnels and the sky all in play. Missions are small; the city they happen in remembers everything.</p></header>
     <div class="city">
-      <div class="panel harbor"><p class="bubble">Harlem's falling to the cult! Who's free?</p></div>
+      <div class="panel harbor"><p class="radio"><b>Radio:</b> Harlem's falling to the cult! Who's free?</p></div>
       <div class="mmo">
         <div class="panel dots"><h3>City-wide events</h3><p>Titans and wars hit everyone at once, with a shared win or loss.</p></div>
         <div class="panel dots"><h3>Ghost heroes</h3><p>Other players' real heroes fight beside you as AI allies.</p></div>
