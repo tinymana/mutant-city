@@ -34,6 +34,12 @@ func _ready() -> void:
 		["female", Avatar.random_civilian_look(rng), "walk"],
 		["male", Avatar.random_civilian_look(rng), "idle_alt"],
 	]
+	looks[0][1]["hair_style"] = "mohawk"
+	looks[1][1]["hair_style"] = "ponytail"
+	looks[2][1]["pieces"] = {"shoulders": Color(0.15, 0.1, 0.2), "belt": Color(1, 0.8, 0.1), "boots": Color(0.15, 0.1, 0.2), "gloves": Color(0.15, 0.1, 0.2)}
+	looks[2][1]["hair_style"] = "crop"
+	looks[3][1]["hair_style"] = "long"
+	looks[4][1]["hair_style"] = "afro"
 	looks[2][1]["body"] = {"Huge": 1.0}
 	looks[2][1]["patterns"] = {"torso": 3}
 	for i in looks.size():
@@ -60,9 +66,9 @@ func _run() -> void:
 	for i in 30:
 		await get_tree().process_frame
 	var cam := get_viewport().get_camera_3d()
-	cam.position = Vector3(-3.2, 1.65, 1.6)
-	cam.look_at(Vector3(-4.0, 1.55, 0))
-	cam.fov = 40
+	cam.position = Vector3(-4.0, 1.75, 1.3)
+	cam.look_at(Vector3(-4.0, 1.68, 0))
+	cam.fov = 30
 	for i in 5:
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw

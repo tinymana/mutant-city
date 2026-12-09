@@ -25,9 +25,13 @@ static var _outline: Shader
 static var _scenes := {}
 static var _libraries := {}
 
+const HAIR_STYLES := ["none", "crop", "mohawk", "afro", "long", "ponytail", "bun"]
+const PIECES := ["boots", "gloves", "belt", "shoulders", "cape"]
+
 var gender := "male"
 var look: Dictionary = {}
 var mesh: MeshInstance3D
+var attachments := {}
 var skeleton: Skeleton3D
 var player: AnimationPlayer
 var current := ""
@@ -55,8 +59,14 @@ func build(g: String, l: Dictionary) -> void:
 
 
 func _find(n: Node) -> void:
-	if n is MeshInstance3D and mesh == null:
-		mesh = n
+	if n is MeshInstance3D:
+		var nm := String(n.name)
+		var at := nm.find("att_")
+		if at >= 0:
+			# att_male_hair_mohawk -> hair_mohawk
+			attachments[nm.substr(at + 4).split("_", true, 1)[1]] = n
+		elif mesh == null:
+			mesh = n
 	if n is Skeleton3D and skeleton == null:
 		skeleton = n
 	for c in n.get_children():
@@ -64,10 +74,14 @@ func _find(n: Node) -> void:
 
 
 func apply_body(body: Dictionary) -> void:
-	for s in BODY_SHAPES:
-		var idx := mesh.find_blend_shape_by_name(s)
-		if idx >= 0:
-			mesh.set_blend_shape_value(idx, float(body.get(s, 0.0)))
+	var meshes: Array = [mesh]
+	meshes.append_array(attachments.values())
+	for m in meshes:
+		var mi := m as MeshInstance3D
+		for s in BODY_SHAPES:
+			var idx := mi.find_blend_shape_by_name(s)
+			if idx >= 0:
+				mi.set_blend_shape_value(idx, float(body.get(s, 0.0)))
 
 
 func _apply_material() -> void:
@@ -113,6 +127,27 @@ func apply_costume() -> void:
 	_mat.set_shader_parameter("emblem_color", look.get("emblem_color", Color(1.0, 0.8, 0.1)))
 	_mat.set_shader_parameter("glow_color", look.get("glow_color", Color(1.0, 0.5, 0.1)))
 	_mat.set_shader_parameter("glow", float(look.get("glow", 0.0)))
+	_apply_attachments()
+
+
+## Hair style and costume pieces: look["hair_style"] picks a style, look["pieces"] maps
+## boots / gloves / belt / shoulders / cape to a color (missing = not worn).
+func _apply_attachments() -> void:
+	var style: String = look.get("hair_style", "crop")
+	var pieces: Dictionary = look.get("pieces", {})
+	var hair: Color = look.get("hair", HAIR[0])
+	for key in attachments:
+		var mi: MeshInstance3D = attachments[key]
+		var on := false
+		var color := hair
+		if String(key).begins_with("hair_"):
+			on = key == "hair_" + style
+		elif pieces.has(key):
+			on = true
+			color = pieces[key]
+		mi.visible = on
+		if on:
+			mi.material_override = Comic.material(color, true, false, 0.009)
 
 
 func set_flash(on: bool, color := Color(0.9, 0.2, 0.2)) -> void:
@@ -190,6 +225,8 @@ static func random_civilian_look(rng: RandomNumberGenerator) -> Dictionary:
 		"costume": costume,
 		"patterns": {"torso": 1 if rng.randf() < 0.2 else 0},
 		"accent": shirt.darkened(0.35),
+		"hair_style": ["crop", "crop", "afro", "long", "ponytail", "bun", "none"][rng.randi_range(0, 6)],
+		"pieces": {"boots": shoes} if rng.randf() < 0.3 else {},
 	}
 
 
@@ -208,4 +245,6 @@ static func hero_look(power: String) -> Dictionary:
 		"emblem": true,
 		"emblem_color": trim,
 		"glow_color": info["glow"],
+		"hair_style": ["crop", "mohawk", "long", "ponytail"][Game.rng.randi_range(0, 3)],
+		"pieces": {"boots": trim, "gloves": trim, "belt": trim, "cape": suit.darkened(0.25)},
 	}
