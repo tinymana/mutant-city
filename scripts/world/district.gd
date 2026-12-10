@@ -81,6 +81,7 @@ func generate(seed_value: int, district_style := "docks") -> void:
 	traffic.name = "Traffic"
 	add_child(traffic)
 	traffic.setup(self, street_x, street_z)
+	_pick_spawn()
 	for b in buildings:
 		total_floors += b.floors.size()
 		b.floors_lost.connect(func(n: int) -> void: floors_lost.emit(n))
@@ -170,6 +171,35 @@ func _skyscraper(c: Vector3) -> void:
 	var front := Vector3(0, 0, 1.0 if rng.randf() < 0.5 else -1.0)
 	b.build_tower(size, int(ceil(stories / float(per))), per, facades[rng.randi_range(0, facades.size() - 1)], windows[rng.randi_range(0, windows.size() - 1)], rng, front, style)
 	buildings.append(b)
+
+
+## Start the hero in the plaza with a clear view: no lamp, tree or bench on top of them
+## or between them and the camera (which sits behind them, toward the street).
+func _pick_spawn() -> void:
+	var c := block_centers[plaza_index]
+	for dz in [-10.0, -12.0, -8.5, -14.0]:
+		for dx in [0.0, 3.0, -3.0, 6.0, -6.0, 9.0, -9.0]:
+			var p := c + Vector3(dx, 1.0, BLOCK * 0.5 + dz)
+			if _spawn_clear(p):
+				hero_spawn = p
+				return
+
+
+func _spawn_clear(p: Vector3) -> bool:
+	var a := Vector2(p.x, p.z)
+	var b := a + Vector2(0, 7.0)
+	for pr in props:
+		if not is_instance_valid(pr):
+			continue
+		var q := Vector2(pr.global_position.x, pr.global_position.z)
+		var r := 2.6 if pr.kind == "tree" else 1.6
+		if q.distance_to(a) < r + 0.6:
+			return false
+		var ab := b - a
+		var t := clampf((q - a).dot(ab) / ab.length_squared(), 0.0, 1.0)
+		if q.distance_to(a + ab * t) < r:
+			return false
+	return true
 
 
 func _plaza(c: Vector3, index: int) -> void:

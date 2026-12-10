@@ -322,7 +322,12 @@ func spawn_crew() -> void:
 		crew.append(e)
 	for e in crew:
 		e.crew = crew
-		e.look_at(Vector3(spot.x, e.global_position.y, spot.z), Vector3.UP, true)
+		# Turn only the body model to face the group. Rotating the enemy itself would add
+		# to the model's own facing and send them running backwards.
+		var en := e as Enemy
+		var to: Vector3 = spot - en.global_position
+		if en._model and Vector2(to.x, to.z).length() > 0.01:
+			en._model.rotation.y = atan2(to.x, to.z)
 	crews.append(crew)
 	if looters and stage == "patrol":
 		caption.emit("Looters are picking through the wreckage in %s!" % district.district_name)

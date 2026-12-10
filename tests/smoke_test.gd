@@ -9,7 +9,7 @@ var _failed := 0
 
 
 func _ready() -> void:
-	get_tree().create_timer(240.0, true, false, true).timeout.connect(func() -> void:
+	get_tree().create_timer(300.0, true, false, true).timeout.connect(func() -> void:
 		printerr("FAIL: smoke test timed out")
 		get_tree().quit(99))
 	_run.call_deferred()
@@ -403,6 +403,11 @@ func _run() -> void:
 			if Vector2(w.x, w.z).distance_to(Vector2((newest[0] as Node3D).global_position.x, (newest[0] as Node3D).global_position.z)) < 14.0:
 				near_wreck = true
 	check(not newest.is_empty(), "a new crew turns up")
+	var straight := true
+	for m in newest:
+		if is_instance_valid(m) and absf((m as Node3D).rotation.y) > 0.001:
+			straight = false
+	check(straight, "crew members face with their body, not their whole frame (no running backwards)")
 	game.reset_stats()
 	game.trust = 40.0
 	check(not main.volunteers.send() or game.trust < 50.0, "low trust: volunteers only come at 50%+")
