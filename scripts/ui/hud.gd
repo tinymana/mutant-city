@@ -38,6 +38,7 @@ var _target_name: Label
 var _target_rank: Label
 var _target_bar: ProgressBar
 var _bill_pending := 0
+var wreck: WreckMeter
 var _bill_pos := Vector3.ZERO
 var _bill_t := 0.0
 
@@ -62,6 +63,11 @@ func _ready() -> void:
 	_build_repair(root)
 	_build_crosshair(root)
 	_build_target(root)
+	wreck = WreckMeter.new()
+	root.add_child(wreck)
+	wreck.tier_up.connect(func(t: int) -> void:
+		if hero:
+			hero.shake(0.15 + 0.07 * t))
 	_ko = UIKit.outlined("K.O.!", 180, Color(1, 1, 1))
 	_center(root, _ko, Vector2(0, -60))
 	_ko.visible = false
@@ -159,9 +165,10 @@ func _on_trust(t: float) -> void:
 	_trust_label.text = "%d%%" % int(round(t)) + ("  · OWED %s" % Game.money(Game.owed) if Game.owed > 0 else "")
 
 
-func _on_collateral(amount: int, _what: String, pos: Vector3) -> void:
+func _on_collateral(amount: int, what: String, pos: Vector3) -> void:
 	if amount <= 0:
 		return
+	wreck.add(amount, what)
 	if _bill_pending == 0:
 		_bill_t = 0.35
 	_bill_pending += amount
@@ -645,6 +652,7 @@ func show_debrief() -> void:
 		["Damage YOU caused", Game.money(int(s.get("collateral", 0)))],
 		["Your damage fixed", Game.money(int(s.get("repaired", 0)))],
 		["Still owed", Game.money(Game.owed)],
+		["Biggest wreck", WreckMeter.commas(int(s.get("biggest_wreck", 0)))],
 		["City trust", "%d%%" % int(round(Game.trust))],
 		["Floors knocked down", str(s.get("floors_lost", 0))],
 		["Floors rebuilt", str(s.get("floors_rebuilt", 0))],

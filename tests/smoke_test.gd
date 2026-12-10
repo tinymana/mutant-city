@@ -324,6 +324,8 @@ func _run() -> void:
 	mine.damage_floor(0, 99999.0, mine.global_position, true)
 	await _frames(30)
 	check(game.trust < 100.0 and game.owed > 0, "knocking a building down costs trust (%d%%, owe %s)" % [int(game.trust), game.money(game.owed)])
+	var meter: WreckMeter = main.hud.wreck
+	check(meter.visible and meter.total >= 150000 and meter.tier >= 1, "the big damage counter rolls up (%s, %s)" % [WreckMeter.commas(meter.total), meter._title.text])
 	var t_mine: float = game.trust
 	theirs.damage_floor(0, 99999.0, theirs.global_position)
 	await _frames(30)
