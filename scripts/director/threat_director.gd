@@ -68,9 +68,9 @@ func _process(delta: float) -> void:
 		_refresh_crews()
 	match stage:
 		"patrol":
-			# Undone work slowly raises the threat.
-			var open := jobs.jobs.size() if jobs else 0
-			threat = clampf(threat + delta * (open * 0.03 - 0.05), 0.0, 100.0)
+			# What's left broken raises the threat: wreckage draws looters and crews,
+			# hurt people and fires make the whole district nervous.
+			threat = clampf(threat + delta * (unrest() - 0.05), 0.0, 100.0)
 			_next_event -= delta * (1.0 + threat / 100.0)
 			if Input.is_action_just_pressed("radio"):
 				_next_event = minf(_next_event, 2.0)
@@ -247,9 +247,49 @@ func _crew_target() -> int:
 
 
 ## A crew of 3-5 on a corner away from the hero: thugs, maybe gunners, maybe a brute.
+## How fast the threat climbs from unfinished damage (per second).
+const UNREST := {"rebuild": 0.035, "clear": 0.02, "cleanup": 0.01, "help": 0.025, "rescue": 0.025, "fire": 0.05}
+
+func unrest() -> float:
+	var u := 0.0
+	if jobs:
+		for j in jobs.jobs:
+			u += float(UNREST.get(j["type"], 0.015))
+	return u
+
+
+## Where the city is still broken (collapsed floors, wrecks, smashed street furniture).
+func wreck_spots() -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	if jobs:
+		for j in jobs.jobs:
+			if j["type"] in ["rebuild", "clear", "cleanup"]:
+				out.append(j["pos"])
+	return out
+
+
 func spawn_crew() -> void:
 	var spot := Vector3.ZERO
+	var looters := false
+	# Broken blocks breed trouble: crews like to set up where the wreckage is.
+	var wrecks := wreck_spots()
+	wrecks.shuffle()
+	if randf() < 0.65:
+		for w in wrecks:
+			var p := Vector3(w.x, 0.0, w.z) + Vector3(randf_range(-6, 6), 0, randf_range(-6, 6))
+			if p.distance_to(hero.global_position) < 35.0:
+				continue
+			var crowded := false
+			for c in crews:
+				if not (c as Array).is_empty() and is_instance_valid(c[0]) and (c[0] as Node3D).global_position.distance_to(p) < 28.0:
+					crowded = true
+			if not crowded:
+				spot = p
+				looters = true
+				break
 	for attempt in 12:
+		if spot != Vector3.ZERO:
+			break
 		var p := district.random_street_point()
 		if p.distance_to(hero.global_position) < 35.0:
 			continue
@@ -284,6 +324,8 @@ func spawn_crew() -> void:
 		e.crew = crew
 		e.look_at(Vector3(spot.x, e.global_position.y, spot.z), Vector3.UP, true)
 	crews.append(crew)
+	if looters and stage == "patrol":
+		caption.emit("Looters are picking through the wreckage in %s!" % district.district_name)
 
 
 ## Beaten crews are replaced (a little later) somewhere else in the district.
@@ -400,6 +442,12 @@ func _pick_hot_spot(min_d: float, max_d: float) -> Vector3:
 			options.append(p)
 	if options.is_empty():
 		return district.random_street_point()
+	# Trouble starts where things are still broken.
+	var wrecks := wreck_spots()
+	if not wrecks.is_empty() and randf() < 0.65:
+		var w: Vector3 = wrecks[randi_range(0, wrecks.size() - 1)]
+		options.sort_custom(func(a: Vector3, b: Vector3) -> bool: return a.distance_to(w) < b.distance_to(w))
+		return options[0]
 	return options[randi_range(0, options.size() - 1)]
 
 

@@ -54,6 +54,9 @@ signal headline(text: String)
 signal repaid(amount: int, pos: Vector3)
 ## Dollars of damage you caused that hasn't been fixed yet.
 var owed := 0
+## True while volunteers (not you) are fixing something: they clear the bill, but the
+## city only gives you back half the trust.
+var volunteer_fix := false
 var district_seed := 0
 ## "street" = gang fight then Big Mo; "titan" = a titan attack (the roster rotates).
 var mode := "street"
@@ -231,7 +234,7 @@ func repair_blame(on: Object, pos := Vector3.ZERO) -> int:
 	on.remove_meta("blame")
 	var amount := int(bl[0])
 	var before := trust
-	trust = clampf(trust + float(bl[1]), 0.0, 100.0)
+	trust = clampf(trust + float(bl[1]) * (0.5 if volunteer_fix else 1.0), 0.0, 100.0)
 	owed = maxi(0, owed - amount)
 	stats["repaired"] = stats.get("repaired", 0) + amount
 	repaid.emit(amount, pos)

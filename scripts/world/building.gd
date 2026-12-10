@@ -347,6 +347,9 @@ func damage_floor(i: int, dmg: float, point: Vector3, by_hero := false) -> void:
 	var f := floors[i]
 	if f.state >= 3:
 		return
+	# A building with floors already down is weakened: everything hits it harder.
+	if intact_floors() < floors.size():
+		dmg *= 1.5
 	var before := f.hp
 	f.apply_hp(f.hp - dmg)
 	if by_hero:

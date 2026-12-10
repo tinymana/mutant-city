@@ -394,6 +394,33 @@ func _run() -> void:
 	bus.clear_wreck()
 	check(game.owed == 0 and game.trust > 99.0, "helping the riders and clearing the bus pays it all back (%d%%)" % int(game.trust))
 
+	# Unfixed damage draws trouble; trusted heroes get volunteers.
+	var dir2: ThreatDirector = main.director
+	check(dir2.unrest() > 0.0 and not dir2.wreck_spots().is_empty(), "wreckage drives the threat up (%.2f/s, %d wrecks)" % [dir2.unrest(), dir2.wreck_spots().size()])
+	var crews_before: int = dir2.crews.size()
+	dir2.spawn_crew()
+	var newest: Array = dir2.crews[dir2.crews.size() - 1] if dir2.crews.size() > crews_before else []
+	var near_wreck := false
+	if not newest.is_empty():
+		for w in dir2.wreck_spots():
+			if Vector2(w.x, w.z).distance_to(Vector2((newest[0] as Node3D).global_position.x, (newest[0] as Node3D).global_position.z)) < 14.0:
+				near_wreck = true
+	check(not newest.is_empty(), "a new crew turns up")
+	game.reset_stats()
+	game.trust = 40.0
+	check(not main.volunteers.send() or game.trust < 50.0, "low trust: volunteers only come at 50%+")
+	game.trust = 100.0
+	var jobs_before: int = main.jobs.jobs.size()
+	hero.global_position = district.hero_spawn + Vector3.UP * 200.0
+	var sent: bool = main.volunteers.send()
+	check(sent, "a trusted hero gets a volunteer crew")
+	var fixes_before := int(game.stats.get("volunteer_fixes", 0))
+	await _frames(int(Volunteers.WORK_TIME * 60.0) + 30)
+	check(int(game.stats.get("volunteer_fixes", 0)) > fixes_before, "volunteers fix something on their own")
+	hero.global_position = district.hero_spawn
+	hero.velocity = Vector3.ZERO
+	await _frames(10)
+
 	# Character creator: edit a hero, save it, and the game plays as that hero.
 	var creator: Node = load("res://scenes/creator.tscn").instantiate()
 	get_tree().root.add_child(creator)

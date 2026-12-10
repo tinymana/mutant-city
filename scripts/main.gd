@@ -6,6 +6,7 @@ extends Node3D
 var district: District
 var hero: Hero
 var director: ThreatDirector
+var volunteers: Volunteers
 var jobs: CityJobs
 var hud: Hud
 
@@ -34,6 +35,12 @@ func _ready() -> void:
 	jobs.district = district
 	add_child(jobs)
 	director.jobs = jobs
+	volunteers = Volunteers.new()
+	volunteers.name = "Volunteers"
+	volunteers.jobs = jobs
+	volunteers.district = district
+	volunteers.hero = hero
+	add_child(volunteers)
 	hud = Hud.new()
 	hud.name = "Hud"
 	add_child(hud)

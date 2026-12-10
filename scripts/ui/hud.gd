@@ -142,7 +142,8 @@ func _process(delta: float) -> void:
 		var th: float = main.director.threat
 		_event_bar.value = th / 100.0
 		_event_bar.add_theme_stylebox_override("fill", _fill_style(Color(0.35, 0.85, 0.45).lerp(UIKit.RED, th / 100.0)))
-		_event_sub.text = "Threat: %s · R: radio" % ("LOW" if th < 30.0 else ("RISING" if th < 60.0 else "HIGH"))
+		var wrecks: int = main.director.wreck_spots().size()
+		_event_sub.text = "Threat: %s%s · R: radio" % ["LOW" if th < 30.0 else ("RISING" if th < 60.0 else "HIGH"), (" · %d wreck%s drawing trouble" % [wrecks, "" if wrecks == 1 else "s"]) if wrecks > 0 else ""]
 	_jobs_t -= delta
 	if main and _jobs_t <= 0.0:
 		_jobs_t = 0.25
@@ -178,7 +179,8 @@ func _on_collateral(amount: int, what: String, pos: Vector3) -> void:
 
 func _on_repaid(amount: int, pos: Vector3) -> void:
 	if amount > 0:
-		Comic.sfx(get_tree(), pos + Vector3.UP * 3.2, "PAID UP! +TRUST", Color(0.45, 1.0, 0.55), 70)
+		var who := "VOLUNTEERS FIXED YOUR MESS" if Game.volunteer_fix else "PAID UP! +TRUST"
+		Comic.sfx(get_tree(), pos + Vector3.UP * 3.2, who, Color(0.45, 1.0, 0.55), 70)
 
 
 func _build_target(root: Control) -> void:
@@ -654,6 +656,7 @@ func show_debrief() -> void:
 		["Your damage fixed", Game.money(int(s.get("repaired", 0)))],
 		["Still owed", Game.money(Game.owed)],
 		["Residents YOU hurt", str(s.get("residents_hurt", 0))],
+		["Volunteers fixed", str(s.get("volunteer_fixes", 0))],
 		["Biggest wreck", WreckMeter.commas(int(s.get("biggest_wreck", 0)))],
 		["City trust", "%d%%" % int(round(Game.trust))],
 		["Floors knocked down", str(s.get("floors_lost", 0))],
