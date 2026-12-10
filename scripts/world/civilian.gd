@@ -20,6 +20,8 @@ var _t := 0.0
 ## In a titan's jaws.
 var held := false
 var _fall_t := 0.0
+## Knocked over by a hero: gets up shaking it off and runs, instead of cheering.
+var _angry := false
 
 
 func setup(rng: RandomNumberGenerator, is_trapped := false, outfits: Array = []) -> void:
@@ -76,6 +78,7 @@ func panic(from: Vector3) -> void:
 func rescue() -> void:
 	if saved:
 		return
+	Game.repair_blame(self, global_position)
 	saved = true
 	trapped = false
 	if _help:
@@ -91,6 +94,23 @@ func rescue() -> void:
 
 
 ## Snatched by a titan.
+func _show_help(text: String, color: Color) -> void:
+	if _help == null:
+		_help = Label3D.new()
+		_help.font = Comic.font()
+		_help.font_size = 84
+		_help.outline_size = 18
+		_help.outline_modulate = Comic.INK
+		_help.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		_help.no_depth_test = true
+		_help.pixel_size = 0.01
+		_help.position.y = 2.6
+		add_child(_help)
+	_help.text = text
+	_help.modulate = color
+	_help.visible = true
+
+
 func grab() -> void:
 	held = true
 	velocity = Vector3.ZERO
@@ -123,6 +143,21 @@ func drop(vel: Vector3) -> void:
 		_help.modulate = Color(1.0, 0.85, 0.2)
 
 
+## Caught in a hero's blast: knocked flat, and the city won't forget it.
+func take_hit(info: Dictionary) -> void:
+	if held or trapped or avatar.ragdolling or not Combat.by_hero(info):
+		return
+	var kb: Vector3 = info.get("knockback", Vector3.ZERO)
+	var away: Vector3 = global_position - info.get("point", global_position) + Vector3.UP * 0.5
+	var push := kb if kb.length() > 1.0 else away.normalized() * 4.0
+	Game.cause_damage(30000, 7.0, global_position, "resident", self)
+	Comic.sfx(get_tree(), global_position + Vector3.UP * 2.2, ["OW!", "HEY!", "MY BACK!"].pick_random(), Color(1, 1, 1), 90)
+	_fall_t = 0.0
+	_angry = true
+	avatar.ragdoll(push + Vector3.UP * 2.0)
+	_flee_from = info.get("point", global_position)
+
+
 func eaten() -> void:
 	queue_free()
 
@@ -142,7 +177,15 @@ func _physics_process(delta: float) -> void:
 			home = global_position
 			_target = home
 			_pause = 4.0
-			avatar.play_once("get_up", "cheer", 0.1, 1.4)
+			if _angry:
+				# Hurt by a hero: stays down until someone helps them up.
+				_angry = false
+				trapped = true
+				_show_help("OUCH… HELP?", Color(1.0, 0.7, 0.8))
+				avatar.play("knock_down", 0.2)
+				return
+			else:
+				avatar.play_once("get_up", "cheer", 0.1, 1.4)
 			if _help:
 				var tw := create_tween()
 				tw.tween_interval(3.5)
@@ -154,6 +197,11 @@ func _physics_process(delta: float) -> void:
 		return
 	if saved:
 		return
+	# When the city stops trusting its hero, people back away from you.
+	if Game.trust < 35.0 and _flee_time <= 0.0 and fmod(_t, 0.5) < delta:
+		for h in get_tree().get_nodes_in_group("heroes"):
+			if (h as Node3D).global_position.distance_to(global_position) < 9.0:
+				panic((h as Node3D).global_position)
 	var speed := 1.5
 	if _flee_time > 0.0:
 		_flee_time -= delta

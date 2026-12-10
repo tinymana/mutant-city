@@ -187,6 +187,8 @@ func take_hit(info: Dictionary) -> void:
 		return
 	hp -= dmg
 	if hp <= 0.0 or (kind in FLIES and kb.length() > 8.0):
+		if Combat.by_hero(info):
+			Game.cause_damage(5000, 0.6, global_position, kind, self)
 		_break(info.get("point", global_position), kb)
 
 
@@ -252,6 +254,7 @@ func restore() -> void:
 	if not broken:
 		return
 	broken = false
+	Game.repair_blame(self, global_position)
 	hp = HP[kind]
 	freeze = true
 	linear_velocity = Vector3.ZERO

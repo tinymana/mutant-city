@@ -30,6 +30,16 @@ var _pause: Control
 var _debrief: Control
 var _boss: Enemy
 var _crosshair: Control
+var _end_bar: ProgressBar
+var _trust_bar: ProgressBar
+var _trust_label: Label
+var _target_box: PanelContainer
+var _target_name: Label
+var _target_rank: Label
+var _target_bar: ProgressBar
+var _bill_pending := 0
+var _bill_pos := Vector3.ZERO
+var _bill_t := 0.0
 
 
 func _ready() -> void:
@@ -51,6 +61,7 @@ func _ready() -> void:
 	_build_prompt(root)
 	_build_repair(root)
 	_build_crosshair(root)
+	_build_target(root)
 	_ko = UIKit.outlined("K.O.!", 180, Color(1, 1, 1))
 	_center(root, _ko, Vector2(0, -60))
 	_ko.visible = false
@@ -81,6 +92,11 @@ func bind(m: Node) -> void:
 	j.prompt.connect(_on_prompt)
 	_repair_box.visible = true
 	Game.xp_changed.connect(_on_xp)
+	Game.trust_changed.connect(_on_trust)
+	Game.collateral.connect(_on_collateral)
+	Game.repaid.connect(_on_repaid)
+	Game.headline.connect(show_caption)
+	_on_trust(Game.trust)
 	Game.leveled_up.connect(_on_level_up)
 	_on_health(hero.hp, hero.max_hp)
 	_on_xp(Game.xp, Game.level, Game.xp_needed())
@@ -126,6 +142,74 @@ func _process(delta: float) -> void:
 		_jobs_t = 0.25
 		_update_jobs()
 	_crosshair.visible = not get_tree().paused and not _debrief.visible
+	if hero:
+		_end_bar.value = hero.endurance / hero.max_endurance
+		_update_target_box()
+	# Collateral: "-$150K" floats up where the damage happened (bunched up, not one per brick).
+	if _bill_pending > 0:
+		_bill_t -= delta
+		if _bill_t <= 0.0:
+			Comic.sfx(get_tree(), _bill_pos + Vector3.UP * 2.5, "-" + Game.money(_bill_pending), Color(1.0, 0.4, 0.35), 64)
+			_bill_pending = 0
+
+
+func _on_trust(t: float) -> void:
+	_trust_bar.value = t / 100.0
+	_trust_bar.add_theme_stylebox_override("fill", _fill_style(UIKit.RED.lerp(Color(0.36, 0.86, 0.42), t / 100.0)))
+	_trust_label.text = "%d%%" % int(round(t)) + ("  · OWED %s" % Game.money(Game.owed) if Game.owed > 0 else "")
+
+
+func _on_collateral(amount: int, _what: String, pos: Vector3) -> void:
+	if amount <= 0:
+		return
+	if _bill_pending == 0:
+		_bill_t = 0.35
+	_bill_pending += amount
+	_bill_pos = pos
+
+
+func _on_repaid(amount: int, pos: Vector3) -> void:
+	if amount > 0:
+		Comic.sfx(get_tree(), pos + Vector3.UP * 3.2, "PAID UP! +TRUST", Color(0.45, 1.0, 0.55), 70)
+
+
+func _build_target(root: Control) -> void:
+	_target_box = UIKit.panel(UIKit.NIGHT)
+	_target_box.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_target_box.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_target_box.position.y = 108
+	_target_box.custom_minimum_size = Vector2(360, 0)
+	_target_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_target_box.visible = false
+	root.add_child(_target_box)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 2)
+	_target_box.add_child(v)
+	var row := HBoxContainer.new()
+	v.add_child(row)
+	_target_name = UIKit.label("", 26, Color(1, 1, 1))
+	_target_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(_target_name)
+	_target_rank = UIKit.label("", 18, Color(1, 1, 1))
+	_target_rank.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(_target_rank)
+	_target_bar = UIKit.bar(Color(1, 1, 1), 12)
+	v.add_child(_target_bar)
+
+
+func _update_target_box() -> void:
+	var t := hero.target
+	if t == null or not hero.target_ok(t):
+		_target_box.visible = false
+		return
+	var c: Dictionary = Hero.con_of(t)
+	_target_box.visible = true
+	_target_name.text = str(c["name"]).to_upper()
+	_target_name.add_theme_color_override("font_color", c["color"])
+	_target_rank.text = "%s · TAB" % c["rank"]
+	_target_rank.add_theme_color_override("font_color", c["color"])
+	_target_bar.value = float(t.get("hp")) / maxf(1.0, float(t.get("max_hp")))
+	_target_bar.add_theme_stylebox_override("fill", _fill_style(c["color"]))
 
 
 func _fill_style(c: Color) -> StyleBoxFlat:
@@ -196,6 +280,9 @@ func _build_health(root: Control) -> void:
 	v.add_child(_hp_label)
 	_hp_bar = UIKit.bar(Color(0.36, 0.86, 0.42), 26)
 	v.add_child(_hp_bar)
+	_end_bar = UIKit.bar(Color(0.35, 0.6, 1.0), 12)
+	_end_bar.value = 1.0
+	v.add_child(_end_bar)
 	var xrow := HBoxContainer.new()
 	v.add_child(xrow)
 	_xp_label = UIKit.label("LV 1", 22, Color(1, 1, 1))
@@ -204,6 +291,17 @@ func _build_health(root: Control) -> void:
 	_xp_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_xp_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	xrow.add_child(_xp_bar)
+	# City trust and the collateral bill.
+	var trow := HBoxContainer.new()
+	v.add_child(trow)
+	var tl := UIKit.label("TRUST", 20, Color(0.75, 0.9, 1.0))
+	trow.add_child(tl)
+	_trust_bar = UIKit.bar(Color(0.36, 0.86, 0.42), 12)
+	_trust_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_trust_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	trow.add_child(_trust_bar)
+	_trust_label = UIKit.label("", 20, Color(1, 1, 1))
+	trow.add_child(_trust_label)
 
 
 func _build_slots(root: Control) -> void:
@@ -320,7 +418,9 @@ func _build_pause(root: Control) -> Control:
 	var help := UIKit.label(
 		"WASD move · Mouse look · Space jump (again to flip, at walls to wall-jump)\n" +
 		"Shift sprint (along walls to wall-run) · Ctrl dodge roll\n" +
-		"Left click basic power · Right click heavy · Q area power\n" +
+		"Left click basic power · Right click heavy · Q area power · Tab target\n" +
+		"Powers cost endurance (blue bar) · Flying: Shift afterburner, Ctrl barrel roll\n" +
+		"Careful! What YOU break costs trust until you fix it (rebuild, clear, help up)\n" +
 		"F movement power · E interact (hold) · R radio (find trouble)\n" +
 		"Esc pause · Controller supported", 20, UIKit.INK, false)
 	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -542,6 +642,10 @@ func show_debrief() -> void:
 	var lines := [
 		["Red Hand K.O.s", str(s.get("kos", 0))],
 		["Damage dealt", str(s.get("damage", 0))],
+		["Damage YOU caused", Game.money(int(s.get("collateral", 0)))],
+		["Your damage fixed", Game.money(int(s.get("repaired", 0)))],
+		["Still owed", Game.money(Game.owed)],
+		["City trust", "%d%%" % int(round(Game.trust))],
 		["Floors knocked down", str(s.get("floors_lost", 0))],
 		["Floors rebuilt", str(s.get("floors_rebuilt", 0))],
 		["Wrecks cleared", str(s.get("cleared", 0))],

@@ -9,6 +9,7 @@ signal knocked_out
 signal revived
 signal power_used(slot: int)
 signal blink_used
+signal target_changed(target: Node3D)
 
 const WALK := 9.0
 const SPRINT := 15.0
@@ -16,14 +17,24 @@ const SPEEDSTER := 45.0
 const JUMP := 10.5
 const DOUBLE_JUMP := 10.0
 const LEAP := 30.0
-const FLY := 22.0
-const FLY_FAST := 50.0
+const FLY := 26.0
+const FLY_FAST := 58.0
 const GRAVITY := 24.0
 const ACCEL := 60.0
 const AIR_ACCEL := 22.0
 const MOUSE_SENS := 0.0025
 
 var is_local := true
+## Endurance (City of Heroes): every power costs some; it refills fast, faster out of combat.
+## The flight afterburner burns it too.
+var endurance := 100.0
+var max_endurance := 100.0
+const END_COST := [4.0, 14.0, 30.0]
+## The locked target (Tab cycles; attacking with nothing locked grabs whoever is under the
+## crosshair). Powers aim at it while it's in front of you.
+var target: Node3D
+var _target_ring: MeshInstance3D
+var _low_end_t := 0.0
 var max_hp := 100.0
 var hp := 100.0
 var cooldown_mult := 1.0
@@ -77,6 +88,20 @@ var _tp_target := Vector3.ZERO
 var _tumble_t := 0.0
 var _recover := 0.0
 var _last_kb := Vector3.ZERO
+# Flight: how stretched out the body is (0 hover .. 1 cruise), the body's own yaw/pitch,
+# banking, barrel rolls, and the sonic boom when the afterburner kicks in.
+var _fly_cruise := 0.0
+var _fly_pose := 0.0
+var _m_yaw := 0.0
+var _m_pitch := 0.0
+var _roll := 0.0
+var _lean := 0.0
+var _spin := 0.0
+var _spin_dir := 1.0
+var _heading := 0.0
+var _boomed := false
+var _boosting := false
+var _pre_vel := Vector3.ZERO
 ## Knockback (m/s) above this sends the hero flying.
 const TUMBLE_AT := 13.0
 
@@ -186,15 +211,24 @@ func _physics_process(delta: float) -> void:
 	_anim_lock = maxf(0.0, _anim_lock - delta)
 	if is_local:
 		_travel_input(dir)
-		if Input.is_action_just_pressed("dodge") and _dodge_cd <= 0.0 and not flying and _recover <= 0.0:
-			_dodge(dir)
+		if Input.is_action_just_pressed("dodge") and _dodge_cd <= 0.0 and _recover <= 0.0:
+			if flying:
+				_barrel_roll(input)
+			else:
+				_dodge(dir)
 	if flying:
 		_fly(delta, input, sprinting)
 	else:
 		_run_and_jump(delta, dir, speed, sprinting)
 	var was_air := not is_on_floor()
+	_pre_vel = velocity
 	move_and_slide()
-	if was_air and is_on_floor():
+	if flying and is_on_floor():
+		if _pre_vel.y < -16.0 or (_pre_vel.y < -6.0 and _pre_vel.length() > 30.0):
+			_land_from_flight(true)
+		elif is_local and Input.is_action_pressed("descend"):
+			_land_from_flight(false)
+	elif was_air and is_on_floor():
 		_landed()
 	if is_on_floor():
 		_last_safe = global_position
@@ -202,6 +236,10 @@ func _physics_process(delta: float) -> void:
 		global_position = spawn_point
 		velocity = Vector3.ZERO
 	_attack_input()
+	if not (flying and _boosting):
+		endurance = minf(max_endurance, endurance + (10.0 + (10.0 if _since_attack > 2.5 else 0.0)) * delta)
+	_low_end_t += delta
+	_update_target(delta)
 	if _since_hurt > 4.0 and hp < max_hp:
 		hp = minf(max_hp, hp + 8.0 * delta)
 		health_changed.emit(hp, max_hp)
@@ -293,6 +331,9 @@ func _run_and_jump(delta: float, dir: Vector3, speed: float, sprinting: bool) ->
 			_after_jump()
 			_one_shot("wall_flip", 0.75, 1.6)
 			Comic.burst(get_tree(), global_position + Vector3.UP - wn * 0.4, Color(0.85, 0.85, 0.9), 8, 3.0, 0.3, 0.4)
+		elif _jumps_left <= 0 and movement == "flight":
+			_jump_buf = 0.0
+			_take_off(false)
 		elif _jumps_left > 0:
 			_jumps_left -= 1
 			velocity.y = DOUBLE_JUMP * (1.4 if movement == "super_leap" else 1.0)
@@ -364,24 +405,118 @@ func _dodge(dir: Vector3) -> void:
 	Comic.burst(get_tree(), global_position + Vector3.UP * 0.3, Color(0.85, 0.82, 0.9), 10, 3.0, 0.3, 0.4)
 
 
-## Flight: fly where you look; sprint is the afterburner; the body banks into turns.
+## Flight, City of Heroes meets a swooping superhero: hover in place to fight, push forward
+## to stretch out and fly where you look. Turns carve in arcs that keep your speed, diving
+## builds speed, sprint is the afterburner (with a sonic boom), dodge is a barrel roll.
+## Jump/descend go straight up and down. Fly into the street fast for a hero landing.
 func _fly(delta: float, input: Vector2, sprinting: bool) -> void:
 	var cb := camera.global_transform.basis
-	var want := -cb.z * -input.y + cb.x * input.x
-	if want.length() > 1.0:
-		want = want.normalized()
+	var cam_fwd := -cb.z
+	var right := cb.x
+	right.y = 0.0
+	right = right.normalized()
+	var fwd_in := -input.y
+	var want := Vector3.ZERO
+	if fwd_in > 0.0:
+		want += cam_fwd * fwd_in
+	elif fwd_in < 0.0:
+		want += forward_flat() * fwd_in
+	want += right * input.x
 	var vy := 0.0
 	if is_local and Input.is_action_pressed("jump"):
 		vy = 1.0
 	elif is_local and Input.is_action_pressed("descend"):
 		vy = -1.0
-	var top := FLY_FAST if sprinting else FLY
-	velocity = velocity.lerp(want * top + Vector3.UP * vy * 14.0, (2.2 if sprinting else 3.5) * delta)
-	_bank = lerpf(_bank, -input.x * 0.6, 4.0 * delta)
-	if sprinting and velocity.length() > 30.0:
-		_trail(0.6)
-	if is_on_floor() and vy < 0.0:
-		flying = false
+	_boosting = sprinting and fwd_in > 0.2 and endurance > 1.0
+	if _boosting:
+		endurance = maxf(0.0, endurance - 4.0 * delta)
+	var top := FLY_FAST if _boosting else FLY
+	var wl := minf(want.length(), 1.0)
+	var desired := Vector3.ZERO
+	if wl > 0.05:
+		var wd := want.normalized()
+		if wd.y < -0.2:
+			top *= 1.0 + 0.45 * -wd.y
+		desired = wd * top * wl
+	desired += Vector3.UP * vy * 16.0
+	var sp := velocity.length()
+	# Carve: swing the velocity toward where you want to go without bleeding speed...
+	if sp > 6.0 and desired.length() > 6.0:
+		var ang := velocity.angle_to(desired)
+		var axis := velocity.cross(desired)
+		if ang > 0.001 and axis.length() > 0.001:
+			velocity = velocity.rotated(axis.normalized(), minf(ang, (1.9 if _boosting else 2.7) * delta))
+	# ...then speed up or ease off toward it.
+	var accel := 30.0 if _boosting else 38.0
+	if wl <= 0.05 and vy == 0.0:
+		accel = 20.0
+	velocity += (desired - velocity).limit_length(accel * delta)
+	# Banking comes from how hard you're turning (and a lean when strafing in a hover).
+	var heading := atan2(velocity.x, velocity.z)
+	var turn := angle_difference(_heading, heading) / maxf(delta, 0.001)
+	_heading = heading
+	var hs := Vector2(velocity.x, velocity.z).length()
+	_roll = lerpf(_roll, clampf(-turn * 0.4 * clampf(hs / 15.0, 0.0, 1.0), -1.25, 1.25), 5.0 * delta)
+	_lean = lerpf(_lean, input.x * 0.3, 6.0 * delta)
+	_bank = _roll
+	# Afterburner: a sonic boom once you break through, then a streak behind you.
+	if _boosting and velocity.length() > 44.0 and not _boomed:
+		_boomed = true
+		var glow: Color = Game.power_info()["glow"]
+		Comic.ring(get_tree(), global_position + Vector3.UP, 6.0, Color(1, 1, 1), 0.3)
+		Comic.burst(get_tree(), global_position + Vector3.UP, glow, 26, 9.0, 0.4, 0.5)
+		Comic.sfx(get_tree(), global_position + Vector3.UP * 2.5, "KA-BOOM!", glow, 130)
+		shake(0.35)
+	elif velocity.length() < 30.0:
+		_boomed = false
+	if velocity.length() > 32.0:
+		_trail(0.9 if _boosting else 0.4)
+
+
+## Start flying (from the ground with F, or from a jump with jump).
+func _take_off(from_ground: bool) -> void:
+	flying = true
+	_heading = atan2(velocity.x, velocity.z)
+	_m_yaw = model.rotation.y
+	_m_pitch = model.rotation.x
+	_spin = 0.0
+	if from_ground:
+		velocity.y = maxf(velocity.y, 10.0)
+		Comic.ring(get_tree(), global_position, 2.5, Game.power_info()["glow"], 0.25)
+	else:
+		velocity.y = maxf(velocity.y, 4.0)
+	Comic.sfx(get_tree(), global_position + Vector3.UP * 2.0, "WHOOSH!", Game.power_info()["glow"], 90)
+
+
+func _land_from_flight(hard: bool) -> void:
+	flying = false
+	_boomed = false
+	if not hard:
+		return
+	# Hero landing: crack the street, knock back anyone close.
+	var glow: Color = Game.power_info()["glow"]
+	velocity = Vector3.ZERO
+	_recover = 0.35
+	_one_shot("ground_slam", 0.6, 1.6)
+	Comic.ring(get_tree(), global_position, 6.0, glow, 0.35)
+	Comic.burst(get_tree(), global_position + Vector3.UP * 0.3, Color(0.75, 0.7, 0.65), 24, 8.0, 0.5, 0.6)
+	Comic.sfx(get_tree(), global_position + Vector3.UP * 1.5, "THOOM!", Color(1.0, 0.8, 0.3), 130)
+	Combat.hit_sphere(self, global_position, 5.0, {"damage": 14.0 * damage_mult(), "source": self, "push": 12.0, "pop": 5.0, "building": 0.2, "kind": "heavy"}, Combat.ENEMIES | Combat.PROPS)
+	shake(0.6)
+
+
+## Dodge while flying: a barrel roll to the side, untouchable while it lasts.
+func _barrel_roll(input: Vector2) -> void:
+	var cb := camera.global_transform.basis
+	var right := cb.x
+	right.y = 0.0
+	right = right.normalized()
+	_spin_dir = signf(input.x) if absf(input.x) > 0.1 else (1.0 if randf() < 0.5 else -1.0)
+	_spin = TAU
+	velocity += right * _spin_dir * 18.0
+	_iframes = 0.42
+	_dodge_cd = 0.7
+	Comic.burst(get_tree(), global_position + Vector3.UP, Game.power_info()["glow"], 12, 4.0, 0.3, 0.4)
 
 
 func _travel_input(dir: Vector3) -> void:
@@ -457,12 +592,164 @@ func _one_shot(key: String, lock: float, speed := 1.0) -> void:
 func _attack_input() -> void:
 	if not is_local or busy or powers == null:
 		return
-	if Input.is_action_pressed("attack") and powers.use(0):
-		_after_attack(0)
-	if Input.is_action_just_pressed("heavy") and powers.use(1):
-		_after_attack(1)
-	if Input.is_action_just_pressed("power_area") and powers.use(2):
-		_after_attack(2)
+	if Input.is_action_just_pressed("target"):
+		cycle_target()
+	if Input.is_action_pressed("attack"):
+		try_power(0)
+	if Input.is_action_just_pressed("heavy"):
+		try_power(1)
+	if Input.is_action_just_pressed("power_area"):
+		try_power(2)
+
+
+## Fires power i if it's ready and you have the endurance for it.
+func try_power(i: int) -> bool:
+	if powers.ready_fraction(i) < 1.0:
+		return false
+	var cost: float = END_COST[i]
+	if endurance < cost:
+		if _low_end_t > 0.8:
+			_low_end_t = 0.0
+			Comic.sfx(get_tree(), global_position + Vector3.UP * 2.4, "LOW ENDURANCE!", Color(0.45, 0.7, 1.0), 70)
+		return false
+	if not target_ok(target):
+		_auto_target()
+	if powers.use(i):
+		endurance -= cost
+		_after_attack(i)
+		return true
+	return false
+
+
+# --- Targeting --------------------------------------------------------------------
+
+## Rank and con color, City of Heroes style: white minions, yellow lieutenants, red bosses,
+## purple titans.
+static func con_of(n: Node3D) -> Dictionary:
+	if n is Titan:
+		return {"name": str((n as Titan).info.get("name", "TITAN")), "rank": "TITAN", "color": Color(0.78, 0.4, 1.0)}
+	var e := n as Enemy
+	if e == null:
+		return {"name": "?", "rank": "", "color": Color(1, 1, 1)}
+	var nm := e.display_name if e.display_name != "" else "Red Hand " + e.kind.capitalize()
+	match e.kind:
+		"brute":
+			return {"name": nm, "rank": "LIEUTENANT", "color": Color(1.0, 0.85, 0.2)}
+		"boss":
+			return {"name": nm, "rank": "BOSS", "color": Color(1.0, 0.38, 0.22)}
+	return {"name": nm, "rank": "MINION", "color": Color(0.95, 0.95, 0.95)}
+
+
+func target_ok(n: Node3D) -> bool:
+	return n != null and is_instance_valid(n) and n.is_inside_tree() and not n.get("dead") and n.global_position.distance_to(global_position) < 95.0
+
+
+## Where powers aim on a target: chest height, or a titan's head.
+func target_point(n: Node3D) -> Vector3:
+	if n is Titan:
+		var ti := n as Titan
+		if not ti.weak_bones.is_empty():
+			return ti.bone_pos(ti.weak_bones[0])
+		return ti.global_position + Vector3.UP * 6.0
+	var s := 1.0
+	if n is Enemy:
+		s = float((n as Enemy).cfg.get("scale", 1.0))
+	return n.global_position + Vector3.UP * 1.2 * s
+
+
+func _candidates() -> Array:
+	var out := []
+	for g in ["enemies", "titans"]:
+		for n in get_tree().get_nodes_in_group(g):
+			if target_ok(n as Node3D) and not (n as Node3D).get("held"):
+				out.append(n)
+	return out
+
+
+func set_target(n: Node3D) -> void:
+	if n == target:
+		return
+	target = n
+	target_changed.emit(n)
+
+
+## Tab: the next enemy in front of you, nearest the crosshair first.
+func cycle_target() -> void:
+	var from := camera.global_position
+	var fwd := -camera.global_transform.basis.z
+	var list := []
+	for n in _candidates():
+		var to: Vector3 = target_point(n) - from
+		if to.length() > 75.0:
+			continue
+		var ang := fwd.angle_to(to.normalized())
+		if ang < 1.4:
+			list.append([ang, n])
+	list.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	if list.is_empty():
+		set_target(null)
+		return
+	var idx := 0
+	for i in list.size():
+		if list[i][1] == target:
+			idx = (i + 1) % list.size()
+			break
+	set_target(list[idx][1])
+
+
+## Attacking with nothing locked grabs the enemy right under the crosshair.
+func _auto_target() -> void:
+	var from := camera.global_position
+	var fwd := -camera.global_transform.basis.z
+	var best: Node3D = null
+	var best_a := 0.2
+	for n in _candidates():
+		var to: Vector3 = target_point(n) - from
+		if to.length() > 55.0:
+			continue
+		var a := fwd.angle_to(to.normalized())
+		if a < best_a:
+			best_a = a
+			best = n
+	if best:
+		set_target(best)
+
+
+func _aim_at_target() -> bool:
+	if not target_ok(target):
+		return false
+	var to := target_point(target) - camera.global_position
+	return (-camera.global_transform.basis.z).angle_to(to.normalized()) < 1.2
+
+
+func _update_target(_delta: float) -> void:
+	if target != null and not target_ok(target):
+		set_target(null)
+	if not is_local:
+		return
+	if target == null:
+		if _target_ring:
+			_target_ring.visible = false
+		return
+	if _target_ring == null:
+		_target_ring = MeshInstance3D.new()
+		var tm := TorusMesh.new()
+		tm.inner_radius = 0.85
+		tm.outer_radius = 1.0
+		tm.rings = 24
+		_target_ring.mesh = tm
+		_target_ring.top_level = true
+		add_child(_target_ring)
+	var c: Dictionary = con_of(target)
+	_target_ring.material_override = Comic.glow_material(c["color"])
+	var size := 1.0
+	if target is Enemy:
+		size = float((target as Enemy).cfg.get("scale", 1.0))
+	elif target is Titan:
+		size = 6.0
+	_target_ring.visible = true
+	_target_ring.global_position = target.global_position + Vector3.UP * 0.08
+	_target_ring.scale = Vector3(size, 1.0, size) * (1.0 + sin(Time.get_ticks_msec() * 0.008) * 0.06)
 
 
 func _after_attack(slot: int) -> void:
@@ -476,10 +763,10 @@ func _after_attack(slot: int) -> void:
 func _use_movement_power(dir: Vector3) -> void:
 	match movement:
 		"flight":
-			flying = not flying
 			if flying:
-				velocity.y = 8.0
-				Comic.sfx(get_tree(), global_position + Vector3.UP * 2.0, "WHOOSH!", Game.power_info()["glow"], 90)
+				_land_from_flight(false)
+			else:
+				_take_off(is_on_floor())
 		"teleport":
 			if blink_cd > 0.0:
 				return
@@ -560,6 +847,8 @@ func _tumble(kb: Vector3) -> void:
 	tumbling = true
 	_tumble_t = 0.0
 	flying = false
+	_fly_pose = 0.0
+	_fly_cruise = 0.0
 	velocity = Vector3.ZERO
 	avatar.ragdoll(kb * 0.85 + Vector3.UP * 2.0)
 	Comic.sfx(get_tree(), global_position + Vector3.UP * 2.0, ["OOF!", "WHUMP!", "AAARGH!"].pick_random(), Color(1, 1, 1), 100)
@@ -581,12 +870,16 @@ func _stand_up() -> void:
 	velocity = Vector3.ZERO
 	tumbling = false
 	_recover = 1.4
+	model.rotation = Vector3(0.0, model.rotation.y, 0.0)
+	_pivot_model()
 	avatar.play_once("get_up", "idle", 0.1, 1.5)
 
 
 func _knock_out() -> void:
 	downed = true
 	flying = false
+	_fly_pose = 0.0
+	_fly_cruise = 0.0
 	hp = 0.0
 	Comic.sfx(get_tree(), global_position + Vector3.UP * 2.5, "K.O.!", Color(1, 1, 1), 160)
 	model.rotation.x = 0.0
@@ -623,6 +916,8 @@ func heal(amount: float) -> void:
 
 ## Where the camera's crosshair points in the world.
 func aim_point() -> Vector3:
+	if _aim_at_target():
+		return target_point(target)
 	var from := camera.global_position
 	var forward := -camera.global_transform.basis.z
 	var hit := Combat.ray(self, from, from + forward * 300.0, Combat.WORLD | Combat.ENEMIES | Combat.PROPS, [get_rid()])
@@ -692,19 +987,20 @@ func _build_model() -> void:
 func _animate(delta: float, speed: float) -> void:
 	if downed:
 		return
+	if flying:
+		_animate_flight(delta)
+		return
+	_fly_pose = move_toward(_fly_pose, 0.0, 4.0 * delta)
+	_fly_cruise = move_toward(_fly_cruise, 0.0, 4.0 * delta)
+	avatar.set_fly_pose((1.0 - _fly_cruise) * _fly_pose, _fly_cruise * _fly_pose)
 	if speed > 0.5 and _since_attack > 0.6:
 		model.rotation.y = lerp_angle(model.rotation.y, atan2(velocity.x, velocity.z), 10.0 * delta)
 	elif _since_attack <= 0.6:
 		model.rotation.y = lerp_angle(model.rotation.y, _yaw + PI, 16.0 * delta)
 	_air = 0.0 if is_on_floor() else _air + delta
 	var lean := 0.0
-	var fly_aim := 0.0
-	if _anim_lock > 0.0 and not flying:
+	if _anim_lock > 0.0:
 		pass
-	elif flying:
-		avatar.play("idle_fight", 0.3)
-		lean = clampf(speed / FLY, 0.0, 1.0) * 1.2
-		fly_aim = clampf((speed - 4.0) / 8.0, 0.0, 1.0)
 	elif not is_on_floor() and _wallrun_t > 0.0 and _wallrun_t < 1.1 and velocity.y > -2.0:
 		avatar.move_anim("run", maxf(speed, 8.0), 0.15)
 	elif not is_on_floor():
@@ -726,17 +1022,15 @@ func _animate(delta: float, speed: float) -> void:
 		avatar.move_anim("walk", speed, 0.25)
 	else:
 		avatar.move_anim("run", speed, 0.2)
-	model.rotation.x = lerpf(model.rotation.x, lean, 5.0 * delta)
-	model.rotation.z = lerpf(model.rotation.z, _bank if flying else 0.0, 5.0 * delta)
+	model.rotation.x = lerpf(model.rotation.x, lean, 8.0 * delta)
+	model.rotation.z = lerpf(model.rotation.z, 0.0, 8.0 * delta)
+	_pivot_model()
 	# Arms: blasts point at the crosshair, flying punches through the air, repair beams at the job.
 	var blast := clampf(1.0 - (_since_attack - 0.3) / 0.25, 0.0, 1.0)
 	if blast > 0.0:
 		var from := right_hand.global_position
 		avatar.aim_arm(true, aim_point() - from, blast)
 		avatar.aim_arm(false, aim_point() - from, blast if _two_hand else 0.0)
-	elif fly_aim > 0.0:
-		avatar.aim_arm(true, velocity.normalized(), fly_aim)
-		avatar.aim_arm(false, Vector3.ZERO, 0.0)
 	elif busy and (work == "rebuild" or work == "clear"):
 		var to := work_pos + Vector3.UP * 2.0 - global_position - Vector3.UP * 1.4
 		avatar.aim_arm(true, to, 1.0)
@@ -744,6 +1038,58 @@ func _animate(delta: float, speed: float) -> void:
 	else:
 		avatar.aim_arm(true, Vector3.ZERO, 0.0)
 		avatar.aim_arm(false, Vector3.ZERO, 0.0)
+
+
+## The flying body: upright in a hover (and whenever you're blasting), stretched out along
+## your flight path when cruising, banked into turns, spun by barrel rolls.
+func _animate_flight(delta: float) -> void:
+	var sp := velocity.length()
+	var hs := Vector2(velocity.x, velocity.z).length()
+	var attacking := _since_attack < 0.7
+	var target := 0.0 if attacking else smoothstep(9.0, 18.0, sp)
+	_fly_cruise = move_toward(_fly_cruise, target, (5.0 if attacking else 2.2) * delta)
+	_fly_pose = move_toward(_fly_pose, 1.0, 4.0 * delta)
+	if _anim_lock <= 0.0:
+		avatar.play("idle", 0.3)
+	var yaw_target := _m_yaw
+	if attacking:
+		yaw_target = _yaw + PI
+	elif hs > 1.5:
+		yaw_target = atan2(velocity.x, velocity.z)
+	_m_yaw = lerp_angle(_m_yaw, yaw_target, (16.0 if attacking else 7.0) * delta)
+	var elev := asin(clampf(velocity.y / maxf(sp, 0.001), -1.0, 1.0)) if sp > 1.0 else 0.0
+	var pitch_target := clampf(PI * 0.5 - elev, 0.15, 2.7) * _fly_cruise + clampf(hs / 12.0, 0.0, 1.0) * 0.18 * (1.0 - _fly_cruise)
+	_m_pitch = lerpf(_m_pitch, pitch_target, 6.0 * delta)
+	if _spin > 0.0:
+		_spin = maxf(0.0, _spin - delta * TAU / 0.45)
+	var roll := _roll * _fly_cruise + _spin_dir * (TAU - _spin if _spin > 0.0 else 0.0)
+	var b := Basis(Vector3.UP, _m_yaw) * Basis(Vector3.RIGHT, _m_pitch) * Basis(Vector3.UP, roll) * Basis(Vector3.BACK, _lean * (1.0 - _fly_cruise))
+	model.transform.basis = b
+	_pivot_model()
+	model.position += Vector3.UP * sin(Time.get_ticks_msec() * 0.0017) * 0.08 * (1.0 - _fly_cruise)
+	var boost := clampf((sp - 34.0) / 14.0, 0.0, 1.0) if _boosting else 0.0
+	avatar.set_fly_pose((1.0 - _fly_cruise) * _fly_pose, _fly_cruise * _fly_pose, boost)
+	# Arms: blasts go at the crosshair; cruising leads with a fist (unless boosting).
+	var blast := clampf(1.0 - (_since_attack - 0.3) / 0.25, 0.0, 1.0)
+	if blast > 0.0:
+		var from := right_hand.global_position
+		avatar.aim_arm(true, aim_point() - from, blast)
+		avatar.aim_arm(false, aim_point() - from, blast if _two_hand else 0.0)
+	else:
+		var fist := clampf((_fly_cruise - 0.5) * 2.0, 0.0, 1.0) * (1.0 - boost)
+		avatar.aim_arm(true, velocity.normalized() if sp > 1.0 else Vector3.ZERO, fist)
+		avatar.aim_arm(false, Vector3.ZERO, 0.0)
+	var cam_len := lerpf(6.5, 8.5, _fly_cruise)
+	arm.spring_length = lerpf(arm.spring_length, cam_len, 3.0 * delta)
+
+
+## The body turns around its middle, not its feet, so a flyer stretched out flat stays
+## inside the hero's capsule.
+func _pivot_model() -> void:
+	var c := Vector3.UP * 1.0
+	model.position = c - model.transform.basis.orthonormalized() * c
+	if not flying:
+		arm.spring_length = lerpf(arm.spring_length, 6.5, 0.05)
 
 
 func _set_flash(on: bool) -> void:

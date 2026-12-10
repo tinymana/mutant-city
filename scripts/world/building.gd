@@ -343,13 +343,18 @@ func intact_floors() -> int:
 	return n
 
 
-func damage_floor(i: int, dmg: float, point: Vector3) -> void:
+func damage_floor(i: int, dmg: float, point: Vector3, by_hero := false) -> void:
 	var f := floors[i]
 	if f.state >= 3:
 		return
+	var before := f.hp
 	f.apply_hp(f.hp - dmg)
+	if by_hero:
+		# Chipping a building costs a little; knocking it down costs a lot (see collapse_from).
+		var lost := before - f.hp
+		Game.cause_damage(int(lost * 250.0), lost * 0.02, point, "wall", f)
 	if f.state >= 3:
-		collapse_from(i, point)
+		collapse_from(i, point, by_hero)
 	changed.emit()
 
 
@@ -359,7 +364,7 @@ const COLLAPSE_STEP := 0.55
 
 ## Everything from floor i up is doomed. The floors go one at a time from the bottom:
 ## each crumbles into dust and the stack above (roof included) drops into its place.
-func collapse_from(i: int, point: Vector3) -> void:
+func collapse_from(i: int, point: Vector3, by_hero := false) -> void:
 	var lost := 0
 	for k in range(i, floors.size()):
 		var f := floors[k]
@@ -373,6 +378,15 @@ func collapse_from(i: int, point: Vector3) -> void:
 		return
 	_rubble_amount += lost
 	Game.bump("floors_lost", lost)
+	if by_hero:
+		# Every floor you brought down is owed until it's rebuilt.
+		var n := 0
+		for k in range(i, floors.size()):
+			var fk := floors[k]
+			if fk.get_meta("doomed", false) and not fk.has_meta("counted"):
+				fk.set_meta("counted", true)
+				Game.cause_damage(150000, 2.0 if n < 7 else 0.0, point, "floor", fk)
+				n += 1
 	floors_lost.emit(lost)
 	Comic.sfx(get_tree(), point + Vector3.UP * 2.0, ["KRAKOOM!", "CRUNCH!", "KRASH!"].pick_random(), Color(1.0, 0.6, 0.15), 160)
 	_collapse_gen += 1
@@ -480,6 +494,8 @@ func repair_step() -> String:
 		if f.state >= 3:
 			f.set_destroyed(false)
 			f.set_meta("doomed", false)
+			f.remove_meta("counted")
+			Game.repair_blame(f, f.global_position)
 			f.position.y = _rest_y[k]
 			f.rotation = Vector3.ZERO
 			f.scale = Vector3(1.0, 0.05, 1.0)
@@ -499,6 +515,7 @@ func repair_step() -> String:
 			worst = f
 	if worst:
 		worst.set_destroyed(false)
+		Game.repair_blame(worst, worst.global_position)
 		Comic.burst(get_tree(), worst.global_position, Color(0.6, 1.0, 0.6), 12, 4.0, 0.35, 0.5)
 		changed.emit()
 		return "patched"

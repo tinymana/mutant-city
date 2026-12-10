@@ -46,7 +46,7 @@ func take_hit(info: Dictionary) -> void:
 	var dmg := float(info.get("damage", 0.0)) * float(info.get("building", 1.0))
 	if dmg <= 0.0:
 		return
-	building.damage_floor(index, dmg, info.get("point", global_position))
+	building.damage_floor(index, dmg, info.get("point", global_position), Combat.by_hero(info))
 
 
 ## The closest point on this floor to a blast, so cone attacks can tell which side was hit.

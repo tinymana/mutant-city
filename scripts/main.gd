@@ -39,7 +39,8 @@ func _ready() -> void:
 	add_child(hud)
 	hud.bind(self)
 	district.floors_lost.connect(func(n: int) -> void: director.threat = minf(100.0, director.threat + n))
-	jobs.job_done.connect(func(_t: String, _xp: int) -> void: director.threat = maxf(0.0, director.threat - 2.0))
+	jobs.job_done.connect(func(t: String, _xp: int) -> void:
+		director.threat = maxf(0.0, director.threat - 2.0))
 	if Game.mode == "titan":
 		hero.arm.spring_length = 9.0
 		director.start_titan()

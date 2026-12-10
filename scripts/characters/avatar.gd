@@ -40,6 +40,8 @@ var player: AnimationPlayer
 var current := ""
 var aim_right: ArmAim
 var aim_left: ArmAim
+## Flight poses (heroes only; created on first use).
+var fly_pose: FlyPose
 ## True while the body is a physics ragdoll (knocked flying, knocked out).
 var ragdolling := false
 var _sim: PhysicalBoneSimulator3D
@@ -88,6 +90,23 @@ func bone_node(bone: String) -> Node3D:
 
 
 ## Points an arm at a world direction; amount 0 hands it back to the animation.
+## Blends the flight poses in (see FlyPose). Runs before the arm aims, so a hero can
+## still blast or punch fist-first while flying.
+func set_fly_pose(hover: float, cruise: float, boost := 0.0) -> void:
+	if skeleton == null:
+		return
+	if fly_pose == null:
+		if hover + cruise <= 0.001:
+			return
+		fly_pose = FlyPose.new()
+		skeleton.add_child(fly_pose)
+		skeleton.move_child(fly_pose, aim_right.get_index() if aim_right else 0)
+	fly_pose.hover = hover
+	fly_pose.cruise = cruise
+	fly_pose.boost = boost
+	fly_pose.active = hover + cruise > 0.001
+
+
 func aim_arm(right: bool, dir: Vector3, amount: float) -> void:
 	var a := aim_right if right else aim_left
 	if a == null:
@@ -157,6 +176,7 @@ func ragdoll(impulse: Vector3) -> void:
 	if aim_right:
 		aim_right.amount = 0.0
 		aim_left.amount = 0.0
+	set_fly_pose(0.0, 0.0)
 	ragdolling = true
 	_sim.physical_bones_start_simulation()
 	var spin := Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)) * impulse.length() * 0.15

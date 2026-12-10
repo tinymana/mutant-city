@@ -44,6 +44,16 @@ var build: Dictionary = {}
 var xp := 0
 var level := 1
 var stats: Dictionary = {}
+## The city's trust in you (0..100). Damage YOU cause (floors, cars, street furniture,
+## residents caught in a blast) costs trust and goes on your collateral bill; villain damage
+## doesn't count. City jobs (rebuilding above all) win it back. Trust scales combat XP.
+var trust := 100.0
+signal trust_changed(trust: float)
+signal collateral(amount: int, what: String, pos: Vector3)
+signal headline(text: String)
+signal repaid(amount: int, pos: Vector3)
+## Dollars of damage you caused that hasn't been fixed yet.
+var owed := 0
 var district_seed := 0
 ## "street" = gang fight then Big Mo; "titan" = a titan attack (the roster rotates).
 var mode := "street"
@@ -181,7 +191,63 @@ func add_xp(amount: int, from_repair := false) -> int:
 
 
 func reset_stats() -> void:
-	stats = {"xp": 0, "kos": 0, "damage": 0, "floors_rebuilt": 0, "rescued": 0, "cleared": 0, "served": 0, "floors_lost": 0, "titan_kills": 0, "level_start": level}
+	# Each patrol is a fresh page: the city's trust and your tab start clean.
+	trust = 100.0
+	owed = 0
+	stats = {"collateral": 0, "repaired": 0, "xp": 0, "kos": 0, "damage": 0, "floors_rebuilt": 0, "rescued": 0, "cleared": 0, "served": 0, "floors_lost": 0, "titan_kills": 0, "level_start": level}
+
+
+## You broke something. amount is the repair bill in dollars. The blame sticks to the
+## thing you broke (`on`) until that exact thing is repaired: only then does the city
+## forgive the trust and take it off what you owe.
+func cause_damage(amount: int, trust_loss: float, pos: Vector3, what := "", on: Object = null) -> void:
+	if amount <= 0 and trust_loss <= 0.0:
+		return
+	stats["collateral"] = stats.get("collateral", 0) + amount
+	owed += amount
+	var before := trust
+	trust = clampf(trust - trust_loss, 0.0, 100.0)
+	if on != null and is_instance_valid(on):
+		var bl: Array = on.get_meta("blame", [0, 0.0])
+		on.set_meta("blame", [int(bl[0]) + amount, float(bl[1]) + (before - trust)])
+	collateral.emit(amount, what, pos)
+	trust_changed.emit(trust)
+	for t in [75.0, 50.0, 25.0]:
+		if before >= t and trust < t:
+			headline.emit({75.0: "GAZETTE: HERO SAVES THE DAY… BUT WHO PAYS FOR THE DAMAGE?", 50.0: "GAZETTE: CITY ASKS HERO TO 'PLEASE BE CAREFUL'", 25.0: "GAZETTE: HERO OR MENACE? RESIDENTS FLEE"}[t])
+
+
+## Something got fixed. If it was something YOU broke, the debt is paid: the trust comes
+## back and it's off the bill. Returns the dollars repaid (0 if it wasn't yours).
+func repair_blame(on: Object, pos := Vector3.ZERO) -> int:
+	if on == null or not is_instance_valid(on) or not on.has_meta("blame"):
+		return 0
+	var bl: Array = on.get_meta("blame")
+	on.remove_meta("blame")
+	var amount := int(bl[0])
+	var before := trust
+	trust = clampf(trust + float(bl[1]), 0.0, 100.0)
+	owed = maxi(0, owed - amount)
+	stats["repaired"] = stats.get("repaired", 0) + amount
+	repaid.emit(amount, pos)
+	trust_changed.emit(trust)
+	for t in [50.0, 75.0, 95.0]:
+		if before < t and trust >= t:
+			headline.emit({50.0: "GAZETTE: HERO SEEN FIXING WHAT THEY BROKE", 75.0: "GAZETTE: 'OUR HERO' — CITY BACKS ITS DEFENDER", 95.0: "GAZETTE: KEYS TO THE CITY FOR CAREFUL HERO"}[t])
+	return amount
+
+
+## Combat XP scales with trust: 50% at zero trust, 100% at full.
+func trust_mult() -> float:
+	return 0.5 + trust / 200.0
+
+
+static func money(amount: int) -> String:
+	if amount >= 1000000:
+		return "$%.1fM" % (amount / 1000000.0)
+	if amount >= 1000:
+		return "$%dK" % int(round(amount / 1000.0))
+	return "$%d" % amount
 
 
 func bump(stat: String, amount := 1) -> void:
@@ -209,6 +275,7 @@ func _setup_input() -> void:
 	_keys("power_area", [KEY_Q])
 	_keys("interact", [KEY_E])
 	_keys("radio", [KEY_R])
+	_keys("target", [KEY_TAB])
 	_keys("pause", [KEY_ESCAPE, KEY_P])
 	_mouse("attack", MOUSE_BUTTON_LEFT)
 	_mouse("heavy", MOUSE_BUTTON_RIGHT)
@@ -229,6 +296,7 @@ func _setup_input() -> void:
 	_button("dodge", JOY_BUTTON_B)
 	_button("pause", JOY_BUTTON_START)
 	_button("radio", JOY_BUTTON_Y)
+	_button("target", JOY_BUTTON_DPAD_UP)
 
 
 func _ensure(action: String) -> void:

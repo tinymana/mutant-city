@@ -107,6 +107,8 @@ func take_hit(info: Dictionary) -> void:
 		return
 	hp -= dmg
 	if hp <= 0.0:
+		if Combat.by_hero(info):
+			Game.cause_damage(40000, 2.5, global_position, "car", self)
 		_wreck()
 
 
@@ -142,6 +144,7 @@ func _wreck() -> void:
 
 func clear_wreck() -> void:
 	cleared = true
+	Game.repair_blame(self, global_position)
 	if _fire:
 		_fire.emitting = false
 	freeze = true

@@ -188,6 +188,10 @@ func take_hit(hit: Dictionary) -> void:
 		d *= 1.1
 	hp -= d
 	Game.bump("damage", int(d))
+	if Combat.by_hero(hit):
+		Comic.number(get_tree(), at + Vector3.UP * 1.5, int(round(d)), d >= 40.0, Color(1, 1, 1))
+		if d >= 40.0:
+			Combat.hitstop(get_tree(), 0.06)
 	var words: Array = hit.get("words", [])
 	if not words.is_empty() and randf() < 0.25:
 		Comic.sfx(get_tree(), at + Vector3.UP * 2.0, words.pick_random(), hit.get("color", Color(1, 0.8, 0.1)), 110)

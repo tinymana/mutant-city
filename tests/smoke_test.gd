@@ -265,6 +265,89 @@ func _run() -> void:
 	await _frames(300)
 	check(not hero.tumbling and not hero.avatar.ragdolling, "the hero gets back up")
 
+	# Flight: push forward and the hero stretches out and carves through the air.
+	hero.global_position = district.hero_spawn + Vector3.UP * 25.0
+	hero.velocity = Vector3.ZERO
+	hero._take_off(false)
+	hero._pitch = 0.0
+	Input.action_press("move_forward")
+	await _frames(90)
+	check(hero.flying and hero.velocity.length() > 15.0, "flying forward builds speed (%.1f m/s)" % hero.velocity.length())
+	check(hero._fly_cruise > 0.6 and hero._m_pitch > 1.0, "the flyer stretches out flat (cruise %.2f)" % hero._fly_cruise)
+	Input.action_press("sprint")
+	var top_speed := 0.0
+	for k in 120:
+		await get_tree().physics_frame
+		top_speed = maxf(top_speed, hero.velocity.length())
+	check(top_speed > 30.0 and hero.endurance < hero.max_endurance, "the afterburner is fast and burns endurance (%.1f m/s, %.0f end)" % [top_speed, hero.endurance])
+	Input.action_release("sprint")
+	Input.action_release("move_forward")
+	hero._land_from_flight(false)
+	hero.global_position = district.hero_spawn
+	hero.velocity = Vector3.ZERO
+	await _frames(20)
+
+	# Combat: powers cost endurance, attacking locks the enemy under the crosshair, Tab cycles.
+	var mark := Enemy.new()
+	mark.setup("thug", hero, district, 50.0)
+	main.add_child(mark)
+	var fwd2 := -hero.camera.global_transform.basis.z
+	fwd2.y = 0.0
+	var spot2 := hero.camera.global_position + fwd2.normalized() * 10.0
+	mark.global_position = Vector3(spot2.x, hero.global_position.y + 0.3, spot2.z)
+	hero._pitch = -0.05
+	await _frames(3)
+	hero.set_target(null)
+	hero.endurance = hero.max_endurance
+	for sl in hero.powers.slots:
+		sl["timer"] = 0.0
+	check(hero.try_power(0), "the basic power fires")
+	check(hero.endurance < hero.max_endurance, "powers cost endurance")
+	check(hero.target == mark, "attacking locks the enemy under the crosshair")
+	hero.endurance = 0.0
+	check(not hero.try_power(1), "no endurance, no power")
+	hero.set_target(null)
+	hero.cycle_target()
+	check(hero.target != null, "Tab locks a target")
+	mark.take_hit({"damage": 999999.0})
+	await _frames(5)
+	check(hero.target == null, "the lock drops when the target goes down")
+
+	# Collateral: what YOU break is owed until you fix it; villain damage doesn't count.
+	game.reset_stats()
+	var standing: Array = []
+	for bb in district.buildings:
+		if bb.intact_floors() == bb.floors.size() and bb.floors.size() >= 3:
+			standing.append(bb)
+	var mine: Building = standing[0]
+	var theirs: Building = standing[1]
+	mine.damage_floor(0, 99999.0, mine.global_position, true)
+	await _frames(30)
+	check(game.trust < 100.0 and game.owed > 0, "knocking a building down costs trust (%d%%, owe %s)" % [int(game.trust), game.money(game.owed)])
+	var t_mine: float = game.trust
+	theirs.damage_floor(0, 99999.0, theirs.global_position)
+	await _frames(30)
+	check(is_equal_approx(game.trust, t_mine), "villain damage doesn't count against you")
+	var guard := 0
+	while mine.needs_repair() and guard < 40:
+		mine.repair_step()
+		guard += 1
+	check(game.owed == 0 and game.trust > 99.0, "rebuilding what you broke pays it back (%d%%)" % int(game.trust))
+	var res := Civilian.new()
+	district.add_child(res)
+	res.global_position = district.hero_spawn + Vector3(4, 0.3, 0)
+	res.setup(district.rng)
+	district.civilians.append(res)
+	await _frames(5)
+	Combat.hit_sphere(hero, res.global_position + Vector3.UP, 1.5, {"damage": 10.0, "source": hero, "push": 6.0}, Combat.HERO_TARGETS)
+	check(game.trust < 100.0, "blasting a resident costs trust")
+	await _frames(240)
+	check(res.trapped, "the resident stays down hurt")
+	main.jobs.scan()
+	check(not main.jobs._job_for(res, "help").is_empty(), "a hurt resident becomes a help job")
+	res.rescue()
+	check(game.trust > 99.0 and game.owed == 0, "helping them up wins the trust back")
+
 	# Character creator: edit a hero, save it, and the game plays as that hero.
 	var creator: Node = load("res://scenes/creator.tscn").instantiate()
 	get_tree().root.add_child(creator)

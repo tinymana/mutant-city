@@ -11,7 +11,8 @@ const ENEMIES := 4
 const PROPS := 8
 const CIVILIANS := 16
 
-const HERO_TARGETS := WORLD | ENEMIES | PROPS
+## Hero attacks hit residents too: aim carefully.
+const HERO_TARGETS := WORLD | ENEMIES | PROPS | CIVILIANS
 const ENEMY_TARGETS := WORLD | HERO | PROPS
 
 
@@ -63,6 +64,25 @@ static func hit_sphere(from: Node3D, center: Vector3, radius: float, info: Dicti
 		rec.take_hit(hit)
 		count += 1
 	return count
+
+
+## True if a hit came from a hero (counts toward collateral, shows damage numbers).
+static func by_hero(info: Dictionary) -> bool:
+	var src: Variant = info.get("source")
+	return src is Hero and is_instance_valid(src)
+
+
+static var _stopping := false
+
+## Hit-stop: the world freezes for a split second on a big hit so it lands with weight.
+static func hitstop(tree: SceneTree, seconds := 0.05) -> void:
+	if _stopping or tree == null or Engine.time_scale < 0.99:
+		return
+	_stopping = true
+	Engine.time_scale = 0.06
+	await tree.create_timer(seconds, true, false, true).timeout
+	Engine.time_scale = 1.0
+	_stopping = false
 
 
 static func ray(from: Node3D, a: Vector3, b: Vector3, mask: int, exclude: Array = []) -> Dictionary:

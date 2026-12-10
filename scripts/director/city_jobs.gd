@@ -76,7 +76,7 @@ func scan() -> void:
 			_remove(j)
 	for civ in district.civilians:
 		if is_instance_valid(civ) and civ.trapped and not civ.saved and _job_for(civ, "rescue").is_empty() and _job_for(civ, "help").is_empty():
-			_add_job("rescue", civ, civ.global_position, 1)
+			_add_job("help" if civ.has_meta("blame") else "rescue", civ, civ.global_position, 1)
 	for j in jobs.duplicate():
 		if j["node"] is Object and not is_instance_valid(j["node"]):
 			_remove(j)

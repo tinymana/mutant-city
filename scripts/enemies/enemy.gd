@@ -227,7 +227,11 @@ func _attack(at_city: bool) -> void:
 	_attack_cd = float(cfg["cd"]) * randf_range(0.85, 1.2)
 	match kind:
 		"thug":
-			_busy = 0.35
+			_busy = 0.5
+			_telegraph(0.42)
+			await get_tree().create_timer(0.15).timeout
+			if dead or not is_inside_tree():
+				return
 			_swing(Vector3(sin(_model.rotation.y), 0.1, cos(_model.rotation.y)), 0.45, false)
 			await get_tree().create_timer(0.3).timeout
 			if dead or not is_inside_tree():
@@ -240,8 +244,23 @@ func _attack(at_city: bool) -> void:
 		"gunner":
 			if at_city:
 				return
-			_busy = 0.25
-			_swing(target.global_position + Vector3.UP * 1.1 - global_position - Vector3.UP * 1.4, 0.5, false)
+			_busy = 0.75
+			# A laser sight tracks you for a moment before the shot: move or dodge.
+			var laser := _laser()
+			var t := 0.0
+			while t < 0.5:
+				await get_tree().physics_frame
+				if dead or not is_inside_tree() or target == null:
+					laser.queue_free()
+					return
+				t += get_physics_process_delta_time()
+				var a := global_position + Vector3.UP * 1.4
+				var b := target.global_position + Vector3.UP * 1.1
+				_swing(b - a, 0.5, false)
+				laser.global_position = (a + b) * 0.5
+				laser.look_at(b, Vector3.UP if absf((b - a).normalized().y) < 0.95 else Vector3.RIGHT)
+				(laser.mesh as BoxMesh).size = Vector3(0.03 + t * 0.04, 0.03 + t * 0.04, a.distance_to(b))
+			laser.queue_free()
 			var from := global_position + Vector3.UP * 1.4
 			var aim := target.global_position + Vector3.UP * 1.1 - from
 			aim = aim.normalized().rotated(Vector3.UP, randf_range(-0.05, 0.05))
@@ -267,6 +286,38 @@ func _slam(radius: float, windup: float, damage: float, building: float) -> void
 	Comic.burst(get_tree(), global_position, Color(0.7, 0.6, 0.55), 30, 9.0, 0.5, 0.6)
 	Comic.sfx(get_tree(), global_position + Vector3.UP * 3.0, ["THOOM!", "KA-RUNCH!"].pick_random(), Color(1.0, 0.4, 0.3), 130)
 	Combat.hit_sphere(self, global_position + Vector3.UP, radius, {"damage": damage, "source": self, "push": 12.0, "pop": 6.0, "building": building}, Combat.ENEMY_TARGETS)
+
+
+## A red "!" over the head: an attack is coming.
+func _telegraph(time: float) -> void:
+	var l := Label3D.new()
+	l.text = "!"
+	l.font = Comic.font()
+	l.font_size = 120
+	l.outline_size = 24
+	l.outline_modulate = Comic.INK
+	l.modulate = Color(1.0, 0.25, 0.2)
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.no_depth_test = true
+	l.pixel_size = 0.01
+	l.position.y = 2.5 * float(cfg["scale"])
+	add_child(l)
+	var tw := l.create_tween()
+	l.scale = Vector3.ONE * 0.4
+	tw.tween_property(l, "scale", Vector3.ONE, 0.1).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_interval(maxf(0.0, time - 0.1))
+	tw.tween_callback(l.queue_free)
+
+
+func _laser() -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.03, 0.03, 1.0)
+	mi.mesh = bm
+	mi.material_override = Comic.glow_material(Color(1.0, 0.15, 0.1, 0.8))
+	mi.top_level = true
+	add_child(mi)
+	return mi
 
 
 func _warning_disc(radius: float) -> MeshInstance3D:
@@ -399,6 +450,11 @@ func take_hit(info: Dictionary) -> void:
 				Comic.sfx(get_tree(), global_position + Vector3.UP * 2.5, "KLANG!", Color(0.8, 0.85, 0.95), 80)
 	hp -= d
 	Game.bump("damage", int(d))
+	if Combat.by_hero(info):
+		var big := d >= 30.0
+		Comic.number(get_tree(), global_position + Vector3.UP * (2.1 * float(cfg["scale"])), int(round(d)), big)
+		if big or hp <= 0.0:
+			Combat.hitstop(get_tree(), 0.07 if big else 0.04)
 	var words: Array = info.get("words", [])
 	if not words.is_empty() and (randf() < 0.35 or d > 30.0):
 		Comic.sfx(get_tree(), global_position + Vector3.UP * 2.0 * float(cfg["scale"]), words.pick_random(), info.get("color", Color(1, 0.8, 0.1)), 90 if d < 30.0 else 120)
@@ -469,7 +525,7 @@ func _die(award: bool) -> void:
 	collision_mask = Combat.WORLD
 	_show_ice(false)
 	if award:
-		Game.add_xp(int(cfg["xp"]))
+		Game.add_xp(int(round(float(cfg["xp"]) * Game.trust_mult())))
 		Game.bump("kos")
 		Comic.sfx(get_tree(), global_position + Vector3.UP * 2.4 * float(cfg["scale"]), "K.O.!" if kind != "boss" else "KNOCKOUT!", Color(1, 1, 1), 110 if kind != "boss" else 200)
 	died.emit(self)

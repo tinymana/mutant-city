@@ -263,6 +263,30 @@ static func sfx(tree: SceneTree, pos: Vector3, text: String, color := Color(1.0,
 	tw.tween_callback(label.queue_free)
 
 
+## A floating damage number (white, gold for big hits).
+static func number(tree: SceneTree, pos: Vector3, value: int, big := false, color := Color(1, 1, 1)) -> void:
+	if tree == null or tree.current_scene == null or value <= 0:
+		return
+	var label := Label3D.new()
+	label.text = str(value)
+	label.font = font()
+	label.font_size = 72 if big else 50
+	label.outline_size = 14
+	label.outline_modulate = INK
+	label.modulate = Color(1.0, 0.85, 0.15) if big else color
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.no_depth_test = true
+	label.fixed_size = true
+	label.pixel_size = 0.0011
+	tree.current_scene.add_child(label)
+	label.global_position = pos + Vector3(randf_range(-0.4, 0.4), 0.3, randf_range(-0.4, 0.4))
+	var tw := label.create_tween()
+	tw.tween_property(label, "global_position", label.global_position + Vector3(randf_range(-0.6, 0.6), 1.6, 0.0), 0.75).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	tw.parallel().tween_property(label, "modulate:a", 0.0, 0.3).set_delay(0.45)
+	tw.parallel().tween_property(label, "outline_modulate:a", 0.0, 0.3).set_delay(0.45)
+	tw.tween_callback(label.queue_free)
+
+
 ## A short burst of flat comic particles (sparks, flames, ice, dust).
 static func burst(tree: SceneTree, pos: Vector3, color: Color, amount := 18, speed := 6.0, size := 0.35, life := 0.5) -> void:
 	if tree == null or tree.current_scene == null:
