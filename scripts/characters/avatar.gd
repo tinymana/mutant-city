@@ -53,6 +53,8 @@ var _hands := {}
 var _frozen := false
 ## Upper-body and head look (created on first use).
 var body_look: BodyLook
+## Jumping and landing poses (heroes; created on first use).
+var air_pose: AirPose
 ## The animation blend tree: idle/walk/run blended by speed, plus two action slots that
 ## crossfade into each other, mixed over the top of the locomotion.
 var tree: AnimationTree
@@ -150,6 +152,29 @@ func look_at_point(p: Vector3, torso: float, head: float) -> void:
 	body_look.head = head
 
 
+## The in-air body (see AirPose): rise/apex/fall share `air`; land is the touchdown crouch.
+func set_air_pose(air: float, rise: float, apex: float, fall: float, land: float) -> void:
+	if skeleton == null:
+		return
+	if air_pose == null:
+		if air + land <= 0.001:
+			return
+		air_pose = AirPose.new()
+		skeleton.add_child(air_pose)
+		# Before the look and arm aims, so you can still look and blast mid-jump.
+		var at := skeleton.get_child_count() - 1
+		for m in [body_look, aim_right]:
+			if m and m.get_index() < at:
+				at = m.get_index()
+		skeleton.move_child(air_pose, at)
+	air_pose.air = air
+	air_pose.rise = rise
+	air_pose.apex = apex
+	air_pose.fall = fall
+	air_pose.land = land
+	air_pose.active = air + land > 0.001
+
+
 ## Cape motion: stream (0 hangs, 1 streams straight back) and flutter (0..1).
 func set_cape(stream: float, flutter: float) -> void:
 	_cape_wave = Vector2(stream, flutter)
@@ -232,6 +257,7 @@ func ragdoll(impulse: Vector3) -> void:
 		aim_right.amount = 0.0
 		aim_left.amount = 0.0
 	set_fly_pose(0.0, 0.0)
+	set_air_pose(0.0, 0.0, 0.0, 0.0, 0.0)
 	ragdolling = true
 	_sim.physical_bones_start_simulation()
 	var spin := Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)) * impulse.length() * 0.15
@@ -521,6 +547,13 @@ static func _make_in_place(a: Animation) -> void:
 			var lib_name := String(a.resource_name)
 			if lib_name.begins_with("Knock") or lib_name.begins_with("Stand") or lib_name.begins_with("falling"):
 				continue
+			# Flips happen in the air, where the hero's own jump does the rising: keep the
+			# hips level so the body spins around its middle instead of hopping again.
+			var flip := lib_name == "Backflip" or lib_name == "Wall_Flip"
+			for i in k:
+				var v: Vector3 = a.track_get_key_value(t, i)
+				a.track_set_key_value(t, i, Vector3(first.x, first.y if flip else v.y, first.z))
+			continue
 			for i in k:
 				var v: Vector3 = a.track_get_key_value(t, i)
 				a.track_set_key_value(t, i, Vector3(first.x, v.y, first.z))
@@ -577,7 +610,7 @@ func play(key: String, blend := 0.2, speed := 1.0) -> void:
 
 
 ## Puts a clip in the free action slot and crossfades to it.
-func _start_action(key: String, blend: float, speed: float) -> void:
+func _start_action(key: String, blend: float, speed: float, from := 0.0) -> void:
 	current = key
 	_once_t = -1.0
 	if tree == null:
@@ -588,7 +621,7 @@ func _start_action(key: String, blend: float, speed: float) -> void:
 	var slot := (1 - _slot) if visible_act else _slot
 	var s: String = ["a", "b"][slot]
 	(_bt.get_node("act_" + s) as AnimationNodeAnimation).animation = _clip[key]
-	tree.set("parameters/seek_%s/seek_request" % s, 0.0)
+	tree.set("parameters/seek_%s/seek_request" % s, from)
 	tree.set("parameters/ts_%s/scale" % s, speed)
 	var rate := 1.0 / maxf(blend, 0.03)
 	if visible_act:
@@ -604,16 +637,16 @@ func _start_action(key: String, blend: float, speed: float) -> void:
 
 
 ## Plays a one-shot (cheer, rescue, get up) then returns to `after`.
-func play_once(key: String, after := "idle", blend := 0.15, speed := 1.0) -> void:
+func play_once(key: String, after := "idle", blend := 0.15, speed := 1.0, from := 0.0) -> void:
 	if not _clip.has(key) or player == null:
 		return
-	_start_action(key, blend, speed)
+	_start_action(key, blend, speed, from)
 	if tree == null:
 		await player.animation_finished
 		if is_inside_tree() and current == key:
 			play(after)
 		return
-	var length := player.get_animation(_clip[key]).length / maxf(speed, 0.01)
+	var length := (player.get_animation(_clip[key]).length - from) / maxf(speed, 0.01)
 	_once_t = maxf(0.05, length - 0.2)
 	_once_after = after
 

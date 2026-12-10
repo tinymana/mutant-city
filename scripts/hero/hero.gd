@@ -112,6 +112,9 @@ var _gbank := 0.0
 var _prev_speed := 0.0
 var _interest := Vector3.ZERO
 var _interest_t := 0.0
+# In the air: how much of the jump pose is on, and the touchdown crouch.
+var _air_w := 0.0
+var _land_w := 0.0
 ## Knockback (m/s) above this sends the hero flying.
 const TUMBLE_AT := 13.0
 
@@ -399,7 +402,6 @@ func _try_vault(wall_normal: Vector3) -> void:
 		return
 	global_position = (hit["position"] as Vector3) + Vector3.UP * 0.05
 	velocity = fwd * 6.0
-	_one_shot("jump", 0.35, 2.0)
 
 
 ## Dodge roll: a quick burst with a moment where hits miss.
@@ -595,9 +597,13 @@ func _trail(strength: float) -> void:
 
 
 ## Plays an acrobatic one-shot (flip, roll, vault) that locomotion won't interrupt.
+## Where each flip clip's real move starts (the windup before it is skipped: the jump has
+## already happened by the time it plays).
+const CLIP_START := {"backflip": 0.5, "wall_flip": 0.45, "ground_slam": 0.95}
+
 func _one_shot(key: String, lock: float, speed := 1.0) -> void:
 	_anim_lock = lock
-	avatar.play_once(key, "fall", 0.06, speed)
+	avatar.play_once(key, "idle", 0.06, speed, float(CLIP_START.get(key, 0.0)))
 
 
 func _attack_input() -> void:
@@ -822,6 +828,9 @@ func _landed() -> void:
 	elif _peak_fall < -14.0:
 		Comic.burst(get_tree(), global_position + Vector3.UP * 0.2, Color(0.8, 0.78, 0.85), 10, 4.0, 0.35, 0.45)
 		shake(0.2)
+	# Touchdown crouch, deeper the harder you land (not when rolling out of it).
+	if _anim_lock <= 0.0 and _peak_fall < -4.0:
+		_land_w = clampf(-_peak_fall / 16.0, 0.35, 1.0)
 	_peak_fall = 0.0
 	return
 	if Game.has_quirk("heavy") and _peak_fall < -16.0:
@@ -1025,10 +1034,7 @@ func _animate(delta: float, speed: float) -> void:
 	elif not is_on_floor() and _wallrun_t > 0.0 and _wallrun_t < 1.1 and velocity.y > -2.0:
 		avatar.move_anim("run", maxf(speed, 8.0), 0.15)
 	elif not is_on_floor():
-		if velocity.y > 2.0 and _air < 0.6:
-			avatar.play("jump", 0.12)
-		elif _air > 0.45:
-			avatar.play("fall", 0.35)
+		avatar.play("idle", 0.15)
 	elif busy:
 		match work:
 			"rescue", "cleanup":
@@ -1043,6 +1049,7 @@ func _animate(delta: float, speed: float) -> void:
 		avatar.move_anim("walk", speed, 0.25)
 	else:
 		avatar.move_anim("run", speed, 0.2)
+	_air_pose(delta)
 	# Lean into turns and into speed (and back a little when braking).
 	var turn_rate := angle_difference(_last_body_yaw, model.rotation.y) / maxf(delta, 0.001)
 	_last_body_yaw = model.rotation.y
@@ -1073,6 +1080,19 @@ func _animate(delta: float, speed: float) -> void:
 	else:
 		avatar.aim_arm(true, Vector3.ZERO, 0.0)
 		avatar.aim_arm(false, Vector3.ZERO, 0.0)
+
+
+## The jump pose follows the jump: knee drive and a fist up while rising, a tuck at the top,
+## legs reaching down and arms out while falling, and a crouch on touchdown.
+func _air_pose(delta: float) -> void:
+	var airborne := not is_on_floor() and not flying and _anim_lock <= 0.0 and not (_wallrun_t > 0.0 and _wallrun_t < 1.1 and velocity.y > -2.0)
+	_air_w = move_toward(_air_w, 1.0 if (airborne and _air > 0.05) else 0.0, (7.0 if airborne else 14.0) * delta)
+	_land_w = maxf(0.0, _land_w - delta * 4.0)
+	var vy := velocity.y
+	var rise := smoothstep(1.0, 6.0, vy)
+	var fall := smoothstep(1.0, 9.0, -vy)
+	var apex := clampf(1.0 - rise - fall, 0.0, 1.0)
+	avatar.set_air_pose(_air_w, rise, apex, fall, _land_w * (1.0 - _air_w))
 
 
 ## Where the head (and, in a fight, the whole upper body) points: your aim while you're
@@ -1112,6 +1132,9 @@ func _look_around(delta: float, speed: float) -> void:
 ## The flying body: upright in a hover (and whenever you're blasting), stretched out along
 ## your flight path when cruising, banked into turns, spun by barrel rolls.
 func _animate_flight(delta: float) -> void:
+	_air_w = 0.0
+	_land_w = 0.0
+	avatar.set_air_pose(0.0, 0.0, 0.0, 0.0, 0.0)
 	var sp := velocity.length()
 	var hs := Vector2(velocity.x, velocity.z).length()
 	var attacking := _since_attack < 0.7
