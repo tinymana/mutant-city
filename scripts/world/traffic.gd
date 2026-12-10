@@ -15,6 +15,9 @@ var _xs: Array[float] = []
 var _zs: Array[float] = []
 var _respawn := 0.0
 var _abandoned: Array[Vehicle] = []
+var _jam_t := 0.0
+## A traffic jam the hero can clear (a CityJobs job). Emitted with the jam's position.
+signal jammed(at: Vector3)
 
 
 func setup(d: District, street_x: Array[float], street_z: Array[float]) -> void:
@@ -125,6 +128,49 @@ func turn_around(v: Vehicle) -> void:
 	v._leg = Vector2i(b, a)
 
 
+## Inside an intersection's box (where lanes cross)?
+func in_intersection(p: Vector3) -> bool:
+	for c in district.intersections:
+		if absf(p.x - c.x) < CLEAR and absf(p.z - c.z) < CLEAR:
+			return true
+	return false
+
+
+## Three or more vehicles stuck close together for a while: a jam.
+func find_jam() -> Vector3:
+	var stuck: Array[Vehicle] = []
+	for v in vehicles:
+		if is_instance_valid(v) and v.speed < 0.5 and v._stuck > 6.0:
+			stuck.append(v)
+	for v in stuck:
+		var near := 0
+		for o in stuck:
+			if o.global_position.distance_to(v.global_position) < 22.0:
+				near += 1
+		if near >= 3:
+			return v.global_position
+	return Vector3.INF
+
+
+## A hero sorted out the jam: stuck drivers are waved through, the ones facing rubble
+## turn round, and abandoned cars nearby get towed.
+func clear_jam(at: Vector3, radius := 26.0) -> int:
+	var n := 0
+	for v in vehicles:
+		if is_instance_valid(v) and v.global_position.distance_to(at) < radius:
+			if v.blocked_by == "wall":
+				turn_around(v)
+			v._waved = 4.0
+			v._stuck = 0.0
+			n += 1
+	for v in _abandoned.duplicate():
+		if is_instance_valid(v) and not v.is_wreck and v.global_position.distance_to(at) < radius:
+			_abandoned.erase(v)
+			v.queue_free()
+			n += 1
+	return n
+
+
 func vehicle_stopped(v: Vehicle) -> void:
 	vehicles.erase(v)
 	if not v.is_wreck:
@@ -140,6 +186,12 @@ func panic(at: Vector3, radius: float) -> void:
 
 func _physics_process(delta: float) -> void:
 	vehicles.assign(vehicles.filter(func(v: Variant) -> bool: return is_instance_valid(v) and (v as Vehicle).driving))
+	_jam_t -= delta
+	if _jam_t <= 0.0:
+		_jam_t = 3.0
+		var j := find_jam()
+		if j != Vector3.INF:
+			jammed.emit(j)
 	_respawn -= delta
 	if _respawn <= 0.0:
 		_respawn = 8.0

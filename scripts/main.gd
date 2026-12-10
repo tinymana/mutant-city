@@ -39,6 +39,8 @@ func _ready() -> void:
 	jobs.district = district
 	add_child(jobs)
 	director.jobs = jobs
+	if district.traffic:
+		district.traffic.jammed.connect(jobs.add_traffic_job)
 	volunteers = Volunteers.new()
 	volunteers.name = "Volunteers"
 	volunteers.jobs = jobs

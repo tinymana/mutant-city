@@ -17,7 +17,7 @@ const FIRE_TIME := 75.0
 const COLORS := {
 	"rebuild": Color(1.0, 0.8, 0.1), "clear": Color(1.0, 0.5, 0.2), "rescue": Color(0.4, 1.0, 0.5),
 	"serve": Color(0.45, 0.8, 1.0), "cleanup": Color(0.85, 0.6, 1.0), "help": Color(1.0, 0.55, 0.75),
-	"fire": Color(1.0, 0.35, 0.15),
+	"fire": Color(1.0, 0.35, 0.15), "traffic": Color(0.4, 0.9, 1.0),
 }
 
 var hero: Hero
@@ -80,6 +80,11 @@ func scan() -> void:
 	for j in jobs.duplicate():
 		if typeof(j["node"]) == TYPE_OBJECT and not is_instance_valid(j["node"]):
 			_remove(j)
+		elif j["type"] == "traffic" and Time.get_ticks_msec() - int(j.get("born", 0)) > 25000:
+			# Jams that sorted themselves out go away.
+			var jam := district.traffic.find_jam() if district.traffic else Vector3.INF
+			if jam == Vector3.INF or jam.distance_to(j["pos"]) > 30.0:
+				_remove(j)
 	changed.emit()
 
 
@@ -150,6 +155,16 @@ func _job_for(node: Variant, type: String) -> Dictionary:
 		if j["type"] == type and j["node"] == node:
 			return j
 	return {}
+
+
+## Traffic jammed somewhere: a job to go and wave it through.
+func add_traffic_job(at: Vector3) -> void:
+	for j in jobs:
+		if j["type"] == "traffic" and (j["pos"] as Vector3).distance_to(at) < 35.0:
+			return
+	_add_job("traffic", null, Vector3(at.x, 0.0, at.z), 1)
+	jobs[jobs.size() - 1]["born"] = Time.get_ticks_msec()
+	changed.emit()
 
 
 func _add_job(type: String, node: Variant, pos: Vector3, steps: int) -> void:
@@ -224,6 +239,8 @@ static func title(type: String, steps: int) -> String:
 			return "HELP A RESIDENT"
 		"fire":
 			return "PUT OUT FIRE"
+		"traffic":
+			return "CLEAR TRAFFIC"
 	return type.to_upper()
 
 
@@ -266,7 +283,7 @@ func _speed(type: String) -> float:
 
 
 func _need(type: String) -> float:
-	return {"rebuild": 1.4, "clear": 1.6, "rescue": 2.0, "serve": 1.2, "cleanup": 1.3, "help": 1.6, "fire": 1.5}[type]
+	return {"rebuild": 1.4, "clear": 1.6, "rescue": 2.0, "serve": 1.2, "cleanup": 1.3, "help": 1.6, "fire": 1.5, "traffic": 1.2}[type]
 
 
 func _verb(type: String) -> String:
@@ -284,6 +301,8 @@ func _verb(type: String) -> String:
 			return "PATCH THEM UP"
 		"fire":
 			return "DOUSE THE FLAMES" if p == "hydro" else "SMOTHER THE FIRE"
+		"traffic":
+			return "DIRECT TRAFFIC"
 	return "HAND OUT SUPPLIES"
 
 
@@ -365,6 +384,12 @@ func _complete_step(job: Dictionary) -> void:
 			xp = 8
 			Game.bump("props_fixed", mini(per, broken.size()))
 			Comic.sfx(get_tree(), pos + Vector3.UP * 2.0, "GOOD AS NEW!", Color(0.85, 0.6, 1.0), 90)
+		"traffic":
+			if district.traffic:
+				district.traffic.clear_jam(pos)
+			xp = 10
+			Game.bump("jams_cleared")
+			Comic.sfx(get_tree(), pos + Vector3.UP * 3.0, ["BEEP BEEP!", "MOVE ALONG!", "TRAFFIC CLEARED!"].pick_random(), Color(0.4, 0.9, 1.0), 100)
 		"serve":
 			xp = 10
 			Game.bump("served")

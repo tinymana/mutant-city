@@ -364,6 +364,22 @@ func _run() -> void:
 		if is_instance_valid(v) and (v as Vehicle).global_position.distance_to(starts[v]) > 8.0:
 			moving += 1
 	check(moving * 2 >= starts.size(), "most traffic gets somewhere (%d of %d)" % [moving, starts.size()])
+	# A jam: the hero waves it through.
+	var jam_at: Vector3 = tr.vehicles[0].global_position
+	for v in tr.vehicles.slice(0, 3):
+		v.global_position = jam_at + Vector3(randf_range(-4, 4), 0, randf_range(-4, 4))
+		v.speed = 0.0
+		v._stuck = 7.0
+	check(tr.find_jam() != Vector3.INF, "three cars stuck together count as a jam")
+	main.jobs.add_traffic_job(tr.find_jam())
+	var tj: Array = main.jobs.jobs.filter(func(j: Dictionary) -> bool: return j["type"] == "traffic")
+	check(not tj.is_empty(), "a jam becomes a CLEAR TRAFFIC job")
+	main.jobs._complete_step(tj[0])
+	var waved := 0
+	for v in tr.vehicles:
+		if v._waved > 0.0:
+			waved += 1
+	check(waved >= 3, "directing traffic waves the stuck drivers through (%d)" % waved)
 	game.reset_stats()
 	var bus: Vehicle = null
 	for v in tr.vehicles:

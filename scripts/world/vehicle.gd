@@ -21,6 +21,10 @@ var _honk_cd := 0.0
 var _hurt_done := false
 var _last_info: Dictionary = {}
 var _yaw := 0.0
+## While > 0 the driver ignores other vehicles (a hero waved them through a jam).
+var _waved := 0.0
+## What stopped us last ("", "person", "vehicle", "wall").
+var blocked_by := ""
 
 
 func setup_vehicle(rng: RandomNumberGenerator, k: String, t: Traffic) -> void:
@@ -168,7 +172,9 @@ func _physics_process(delta: float) -> void:
 		return
 	var target_speed := cruise * (1.55 if _panic > 0.0 else 1.0)
 	var fwd := Vector3(sin(_yaw), 0, cos(_yaw))
+	_waved = maxf(0.0, _waved - delta)
 	var blocked := _blocked_ahead(fwd)
+	blocked_by = blocked
 	if blocked != "":
 		target_speed = 0.0
 		_stuck += delta
@@ -180,7 +186,10 @@ func _physics_process(delta: float) -> void:
 				if is_instance_valid(c) and not c.trapped and _in_front(global_position, fwd, (c as Node3D).global_position, 12.0, 2.5):
 					c.panic(global_position)
 		# Blocked for good (rubble, a wreck, someone hurt lying in the road): turn around.
-		if traffic and ((blocked == "wall" and _stuck > 3.0) or _stuck > 5.0):
+		# Stuck in a queue behind moving traffic: wait much longer before giving up, so a
+		# whole line doesn't U-turn at once.
+		var patience := 3.0 if blocked == "wall" else (5.0 if blocked == "person" else 14.0)
+		if traffic and _stuck > patience:
 			traffic.turn_around(self)
 			_stuck = 0.0
 	else:
@@ -219,9 +228,19 @@ func _blocked_ahead(fwd: Vector3) -> String:
 	for c in traffic.district.civilians if traffic else []:
 		if is_instance_valid(c) and _in_front(me, fwd, (c as Node3D).global_position, look, 1.8):
 			return "person"
-	for v in traffic.vehicles if traffic else []:
-		if v != self and is_instance_valid(v) and _in_front(me, fwd, (v as Node3D).global_position, look + (6.5 if (v as Vehicle).kind == "bus" else 2.6), 2.0):
-			return "vehicle"
+	if _waved <= 0.0 and traffic:
+		var in_box := traffic.in_intersection(me)
+		for v in traffic.vehicles:
+			if v == self or not is_instance_valid(v):
+				continue
+			var ov := v as Vehicle
+			if not _in_front(me, fwd, ov.global_position, look + (6.5 if ov.kind == "bus" else 2.6), 2.0):
+				continue
+			var same_way := Vector3(sin(ov._yaw), 0, cos(ov._yaw)).dot(fwd) > 0.5
+			# Same lane: follow it. Crossing traffic: whoever is already in the
+			# intersection goes first, so two cars never wait on each other forever.
+			if same_way or (not in_box and traffic.in_intersection(ov.global_position)):
+				return "vehicle"
 	var q := PhysicsRayQueryParameters3D.create(me + Vector3.UP * 1.0 + fwd * half, me + Vector3.UP * 1.0 + fwd * (half + 3.0 + speed * 0.3), Combat.WORLD | Combat.PROPS, [get_rid()])
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
 	if not hit.is_empty():
