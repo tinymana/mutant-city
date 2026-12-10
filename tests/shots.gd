@@ -29,6 +29,7 @@ func _shot(name: String) -> void:
 
 func _run() -> void:
 	var game: Node = get_node("/root/Game")
+	game.day_ends = false
 	game.district_seed = 4242
 	game.roll_build("fire")
 	game.set_movement("none")

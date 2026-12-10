@@ -406,6 +406,9 @@ func _titan_down(t: Titan) -> void:
 	stage = "cleanup"
 	_stage_t = 10.0
 	threat = 10.0
+	var tl: Array = Game.stats.get("titans_list", [])
+	tl.append(str(t.info.get("name", "Titan")))
+	Game.stats["titans_list"] = tl
 	var bonus := Game.add_xp(int(t.info.get("xp", 500)))
 	caption.emit("%s is down! +%d XP" % [t.info["name"], bonus])
 	stage_changed.emit("cleanup", "%s IS DOWN!" % t.info["name"], "The whole city saw that")

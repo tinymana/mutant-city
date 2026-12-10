@@ -35,6 +35,10 @@ const END_COST := [4.0, 14.0, 30.0]
 var target: Node3D
 var _target_ring: MeshInstance3D
 var _low_end_t := 0.0
+## How much you have left in you today (0..100). Patrolling wears it down slowly; big
+## powers, the afterburner and getting hurt wear it down faster. At zero you head home.
+var day_energy := 100.0
+const DAY_SECONDS := 15.0 * 60.0
 var max_hp := 100.0
 var hp := 100.0
 var cooldown_mult := 1.0
@@ -236,6 +240,7 @@ func _physics_process(delta: float) -> void:
 		global_position = spawn_point
 		velocity = Vector3.ZERO
 	_attack_input()
+	day_energy = maxf(0.0, day_energy - delta * (100.0 / DAY_SECONDS + (0.08 if flying and _boosting else 0.0)))
 	if not (flying and _boosting):
 		endurance = minf(max_endurance, endurance + (10.0 + (10.0 if _since_attack > 2.5 else 0.0)) * delta)
 	_low_end_t += delta
@@ -616,6 +621,7 @@ func try_power(i: int) -> bool:
 		_auto_target()
 	if powers.use(i):
 		endurance -= cost
+		day_energy = maxf(0.0, day_energy - cost * 0.03)
 		_after_attack(i)
 		return true
 	return false
@@ -829,6 +835,7 @@ func take_hit(info: Dictionary) -> void:
 	if Game.has_quirk("magnetic"):
 		dmg *= 0.85
 	hp -= dmg
+	day_energy = maxf(0.0, day_energy - dmg * 0.03)
 	_since_hurt = 0.0
 	var kb: Vector3 = info.get("knockback", Vector3.ZERO)
 	_last_kb = kb
@@ -892,6 +899,7 @@ func _knock_out() -> void:
 	if not is_inside_tree():
 		return
 	downed = false
+	day_energy = maxf(0.0, day_energy - 15.0)
 	hp = max_hp
 	if avatar.ragdolling:
 		avatar.end_ragdoll()

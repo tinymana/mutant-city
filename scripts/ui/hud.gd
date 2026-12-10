@@ -39,6 +39,9 @@ var _target_rank: Label
 var _target_bar: ProgressBar
 var _bill_pending := 0
 var wreck: WreckMeter
+var _day_bar: ProgressBar
+var _day_warned := 0
+var _going_home := false
 var _bill_pos := Vector3.ZERO
 var _bill_t := 0.0
 
@@ -151,6 +154,13 @@ func _process(delta: float) -> void:
 	_crosshair.visible = not get_tree().paused and not _debrief.visible
 	if hero:
 		_end_bar.value = hero.endurance / hero.max_endurance
+		_day_bar.value = hero.day_energy / 100.0
+		if hero.day_energy < 25.0 and _day_warned == 0:
+			_day_warned = 1
+			show_caption("The sun's going down and you're getting tired. Finish up, then head home (pause → GO HOME).")
+		elif hero.day_energy < 8.0 and _day_warned == 1:
+			_day_warned = 2
+			show_caption("Running on empty…")
 		_update_target_box()
 	# Collateral: "-$150K" floats up where the damage happened (bunched up, not one per brick).
 	if _bill_pending > 0:
@@ -164,7 +174,7 @@ func _on_trust(t: float) -> void:
 	_trust_bar.value = t / 100.0
 	_trust_bar.add_theme_stylebox_override("fill", _fill_style(UIKit.RED.lerp(Color(0.36, 0.86, 0.42), t / 100.0)))
 	var hurt := int(Game.stats.get("residents_hurt", 0))
-	_trust_label.text = "%d%%" % int(round(t)) + ("  · OWED %s" % Game.money(Game.owed) if Game.owed > 0 else "") + ("  · HURT %d" % hurt if hurt > 0 else "")
+	_trust_label.text = "TRUST %d%%" % int(round(t)) + ("   ·   OWED %s" % Game.money(Game.owed) if Game.owed > 0 else "") + ("   ·   HURT %d" % hurt if hurt > 0 else "")
 
 
 func _on_collateral(amount: int, what: String, pos: Vector3) -> void:
@@ -184,7 +194,7 @@ func _on_repaid(amount: int, pos: Vector3) -> void:
 
 
 func _build_target(root: Control) -> void:
-	_target_box = UIKit.panel(UIKit.NIGHT)
+	_target_box = UIKit.pad(UIKit.panel(UIKit.NIGHT), 20, 12)
 	_target_box.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	_target_box.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_target_box.position.y = 108
@@ -193,7 +203,7 @@ func _build_target(root: Control) -> void:
 	_target_box.visible = false
 	root.add_child(_target_box)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 2)
+	v.add_theme_constant_override("separation", 8)
 	_target_box.add_child(v)
 	var row := HBoxContainer.new()
 	v.add_child(row)
@@ -277,14 +287,15 @@ func _build_caption(root: Control) -> void:
 
 
 func _build_health(root: Control) -> void:
-	var box := UIKit.panel(UIKit.NIGHT)
+	var box := UIKit.pad(UIKit.panel(UIKit.NIGHT), 20, 14)
 	box.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	box.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	box.position = Vector2(26, -26)
-	box.custom_minimum_size = Vector2(420, 0)
+	box.custom_minimum_size = Vector2(440, 0)
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(box)
 	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 6)
 	box.add_child(v)
 	_hp_label = UIKit.label("", 22, UIKit.GOLD)
 	v.add_child(_hp_label)
@@ -293,9 +304,23 @@ func _build_health(root: Control) -> void:
 	_end_bar = UIKit.bar(Color(0.35, 0.6, 1.0), 12)
 	_end_bar.value = 1.0
 	v.add_child(_end_bar)
+	# Today's energy: when it runs out, the day is over.
+	var drow := HBoxContainer.new()
+	drow.add_theme_constant_override("separation", 10)
+	v.add_child(drow)
+	var dl := UIKit.label("DAY", 20, Color(1.0, 0.75, 0.35))
+	dl.custom_minimum_size = Vector2(58, 0)
+	drow.add_child(dl)
+	_day_bar = UIKit.bar(Color(1.0, 0.7, 0.25), 10)
+	_day_bar.value = 1.0
+	_day_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_day_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	drow.add_child(_day_bar)
 	var xrow := HBoxContainer.new()
+	xrow.add_theme_constant_override("separation", 10)
 	v.add_child(xrow)
 	_xp_label = UIKit.label("LV 1", 22, Color(1, 1, 1))
+	_xp_label.custom_minimum_size = Vector2(58, 0)
 	xrow.add_child(_xp_label)
 	_xp_bar = UIKit.bar(UIKit.GOLD, 14)
 	_xp_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -303,15 +328,19 @@ func _build_health(root: Control) -> void:
 	xrow.add_child(_xp_bar)
 	# City trust and the collateral bill.
 	var trow := HBoxContainer.new()
+	trow.add_theme_constant_override("separation", 10)
 	v.add_child(trow)
 	var tl := UIKit.label("TRUST", 20, Color(0.75, 0.9, 1.0))
+	tl.custom_minimum_size = Vector2(58, 0)
 	trow.add_child(tl)
 	_trust_bar = UIKit.bar(Color(0.36, 0.86, 0.42), 12)
 	_trust_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_trust_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	trow.add_child(_trust_bar)
-	_trust_label = UIKit.label("", 20, Color(1, 1, 1))
-	trow.add_child(_trust_label)
+	# The numbers behind trust get their own line so the bar keeps its full width.
+	_trust_label = UIKit.label("", 19, Color(0.85, 0.85, 0.95))
+	_trust_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	v.add_child(_trust_label)
 
 
 func _build_slots(root: Control) -> void:
@@ -438,10 +467,10 @@ func _build_pause(root: Control) -> Control:
 	var resume := UIKit.button("RESUME")
 	resume.pressed.connect(toggle_pause)
 	v.add_child(resume)
-	var end := UIKit.button("END PATROL", UIKit.GOLD)
+	var end := UIKit.button("GO HOME (END DAY)", UIKit.GOLD)
 	end.pressed.connect(func() -> void:
 		toggle_pause()
-		show_debrief())
+		go_home())
 	v.add_child(end)
 	var menu := UIKit.button("MAIN MENU", Color(1, 1, 1))
 	menu.pressed.connect(_to_menu)
@@ -622,6 +651,24 @@ func _on_prompt(text: String, fraction: float) -> void:
 	_prompt_box.visible = text != ""
 	_prompt.text = text
 	_prompt_bar.value = fraction
+
+
+## The day is over: the news is written, the screen fades, and you're back at your base.
+func go_home() -> void:
+	if _going_home:
+		return
+	_going_home = true
+	Game.end_day(main.district.district_name, main.jobs.done_count)
+	get_tree().paused = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	var fade := ColorRect.new()
+	fade.color = Color(0.03, 0.02, 0.08, 0.0)
+	fade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	fade.mouse_filter = Control.MOUSE_FILTER_STOP
+	get_child(0).add_child(fade)
+	var tw := fade.create_tween()
+	tw.tween_property(fade, "color:a", 1.0, 0.9)
+	tw.tween_callback(func() -> void: get_tree().change_scene_to_file("res://scenes/base.tscn"))
 
 
 func show_debrief() -> void:

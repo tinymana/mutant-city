@@ -48,6 +48,17 @@ static func panel(bg: Color) -> PanelContainer:
 	return p
 
 
+## Give a panel more breathing room inside its border.
+static func pad(p: PanelContainer, h: int, v: int) -> PanelContainer:
+	var s := (p.get_theme_stylebox("panel") as StyleBoxFlat).duplicate() as StyleBoxFlat
+	s.content_margin_left = h
+	s.content_margin_right = h
+	s.content_margin_top = v
+	s.content_margin_bottom = v
+	p.add_theme_stylebox_override("panel", s)
+	return p
+
+
 static func label(text: String, size := 28, color := INK, display := true) -> Label:
 	var l := Label.new()
 	l.text = text

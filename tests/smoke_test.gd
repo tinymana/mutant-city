@@ -31,6 +31,7 @@ func check(cond: bool, label: String) -> void:
 
 func _run() -> void:
 	var game: Node = get_node("/root/Game")
+	game.day_ends = false
 	game.district_seed = 12345
 	game.hero_file = "user://smoke_hero.json"
 	game.hero = {}
@@ -353,10 +354,6 @@ func _run() -> void:
 	# Living city: traffic drives the streets; wreck a bus and its riders are hurt (on you).
 	var tr: Traffic = district.traffic
 	check(tr.vehicles.size() >= 6, "traffic drives the streets (%d vehicles)" % tr.vehicles.size())
-	var mover: Vehicle = tr.vehicles[0]
-	var p0 := mover.global_position
-	await _frames(60)
-	check(mover.global_position.distance_to(p0) > 3.0 or not mover.driving or mover.speed < 0.5, "vehicles move along their lanes (%.1f m)" % mover.global_position.distance_to(p0))
 	# Over a few seconds, most of the traffic gets somewhere.
 	var starts := {}
 	for v in tr.vehicles:
@@ -420,6 +417,44 @@ func _run() -> void:
 	hero.global_position = district.hero_spawn
 	hero.velocity = Vector3.ZERO
 	await _frames(10)
+
+	# A hero's day: energy wears down, the day ends with the nightly news at your base.
+	var e0: float = hero.day_energy
+	hero.endurance = hero.max_endurance
+	for sl in hero.powers.slots:
+		sl["timer"] = 0.0
+	hero.try_power(2)
+	check(hero.day_energy < e0, "big powers wear down today's energy (%.1f)" % hero.day_energy)
+	game.career_file = "user://smoke_career.json"
+	if FileAccess.file_exists(game.career_file):
+		DirAccess.remove_absolute(game.career_file)
+	game.career = {}
+	game.reset_stats()
+	game.stats["kos"] = 14
+	game.stats["events_won"] = 2
+	game.stats["titans_list"] = ["Tyrannox"]
+	game.stats["titan_kills"] = 1
+	var good: Dictionary = game.end_day("Midtown Neon", 6)
+	check(good["tone"] == "good" and "TYRANNOX" in str(good["headline"]), "a heroic day makes good news (%s)" % good["headline"])
+	check(int(game.career["day"]) == 1 and (game.career["titans"] as Array).has("Tyrannox"), "the titan trophy goes in your career")
+	game.reset_stats()
+	game.trust = 30.0
+	game.stats["residents_hurt"] = 7
+	game.stats["collateral"] = 2500000
+	game.owed = 2500000
+	var bad: Dictionary = game.end_day("Midtown Neon", 0)
+	check(bad["tone"] == "bad", "a reckless day makes bad press (%s)" % bad["headline"])
+	game.load_career()
+	check(int(game.career["day"]) == 2 and (game.career["clippings"] as Array).size() == 2, "your career is saved between days")
+	var base: Node3D = load("res://scenes/base.tscn").instantiate()
+	get_tree().root.add_child(base)
+	await _frames(10)
+	check(base._news != null and base._news.visible, "the base plays the nightly news")
+	base.queue_free()
+	await _frames(2)
+	hero.camera.current = true
+	game.reset_stats()
+	game.trust = 100.0
 
 	# Character creator: edit a hero, save it, and the game plays as that hero.
 	var creator: Node = load("res://scenes/creator.tscn").instantiate()

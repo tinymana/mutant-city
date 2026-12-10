@@ -69,6 +69,13 @@ var titan_index := 0
 var hero: Dictionary = {}
 ## Tests point this elsewhere so they never overwrite your saved hero.
 var hero_file := "user://hero.json"
+## Your hero's career across days: trophies, clippings, records. Shown at your base.
+var career_file := "user://career.json"
+var career: Dictionary = {}
+## The nightly news report for the day that just ended (read by the base).
+var last_day: Dictionary = {}
+## Tests and screenshot tools turn this off so the day never ends under them.
+var day_ends := true
 
 
 func _ready() -> void:
@@ -77,6 +84,46 @@ func _ready() -> void:
 	roll_build()
 	reset_stats()
 	load_hero()
+
+
+func load_career() -> void:
+	career = {"day": 0, "titans": [], "clippings": [], "best_wreck": 0, "keys": false, "good": 0, "neutral": 0, "bad": 0}
+	if FileAccess.file_exists(career_file):
+		var f := FileAccess.open(career_file, FileAccess.READ)
+		var d: Variant = JSON.parse_string(f.get_as_text())
+		if d is Dictionary:
+			career.merge(d, true)
+
+
+func save_career() -> void:
+	var f := FileAccess.open(career_file, FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify(career, "  "))
+
+
+## The day is over: write the nightly news, add it to your career, save.
+func end_day(district: String, jobs_done: int) -> Dictionary:
+	if career.is_empty():
+		load_career()
+	var r := NightlyNews.report(stats, trust, owed, district, jobs_done, str(hero.get("name", "")))
+	career["day"] = int(career["day"]) + 1
+	r["day"] = career["day"]
+	var titans: Array = career["titans"]
+	for t in stats.get("titans_list", []):
+		if not titans.has(t):
+			titans.append(t)
+	career["best_wreck"] = maxi(int(career["best_wreck"]), int(stats.get("biggest_wreck", 0)))
+	var clips: Array = career["clippings"]
+	clips.append({"day": r["day"], "text": r["headline"], "tone": r["tone"]})
+	while clips.size() > 12:
+		clips.pop_front()
+	if r["tone"] == "good" and trust >= 95.0 and not career["keys"]:
+		career["keys"] = true
+		r["keys"] = true
+	career[r["tone"]] = int(career.get(r["tone"], 0)) + 1
+	save_career()
+	last_day = r
+	return r
 
 
 func has_hero() -> bool:

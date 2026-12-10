@@ -25,6 +25,7 @@ func _wait(s: float) -> void:
 
 func _run() -> void:
 	var game: Node = get_node("/root/Game")
+	game.day_ends = false
 	game.hero_file = "user://test_hero.json"
 	game.hero = {}
 	game.roll_build("hydro")

@@ -126,7 +126,8 @@ func _process(delta: float) -> void:
 	_box.pivot_offset = _box.size * 0.5
 	_box.scale = Vector2.ONE * _punch
 	var vp := get_viewport_rect().size
-	position = Vector2(vp.x * 0.5, vp.y * 0.14)
+	# Below the patrol bar and the target window, so nothing overlaps.
+	position = Vector2(vp.x * 0.5, vp.y * 0.2)
 	_box.position.x = -_box.size.x * 0.5
 	match _state:
 		"live":

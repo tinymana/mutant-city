@@ -9,6 +9,10 @@ var director: ThreatDirector
 var volunteers: Volunteers
 var jobs: CityJobs
 var hud: Hud
+var _sky: ProceduralSkyMaterial
+var _sun: DirectionalLight3D
+var _env: Environment
+var _spent := false
 
 
 func _ready() -> void:
@@ -48,6 +52,8 @@ func _ready() -> void:
 	district.floors_lost.connect(func(n: int) -> void: director.threat = minf(100.0, director.threat + n))
 	jobs.job_done.connect(func(t: String, _xp: int) -> void:
 		director.threat = maxf(0.0, director.threat - 2.0))
+	director.event_ended.connect(func(_kind: String, won: bool) -> void:
+		Game.bump("events_won" if won else "events_lost"))
 	if Game.mode == "titan":
 		hero.arm.spring_length = 9.0
 		director.start_titan()
@@ -79,6 +85,8 @@ func _environment() -> void:
 	env.glow_enabled = true
 	env.glow_intensity = 0.6
 	env.glow_bloom = 0.05
+	_sky = mat
+	_env = env
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -86,6 +94,24 @@ func _environment() -> void:
 	sun.light_color = Color(1.0, 0.86, 0.74)
 	sun.light_energy = 1.25
 	sun.rotation_degrees = Vector3(-38, -35, 0)
+	_sun = sun
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 140.0
 	add_child(sun)
+
+
+## Evening falls as your hero runs out of energy for the day; when it's gone, you go home.
+func _process(_delta: float) -> void:
+	if hero == null or _sky == null:
+		return
+	var f := clampf(1.0 - hero.day_energy / 100.0, 0.0, 1.0)
+	f = f * f
+	_sky.sky_top_color = Color(0.24, 0.17, 0.46).lerp(Color(0.07, 0.06, 0.2), f)
+	_sky.sky_horizon_color = Color(0.98, 0.58, 0.55).lerp(Color(0.85, 0.35, 0.3), f)
+	_sun.light_energy = lerpf(1.25, 0.55, f)
+	_sun.light_color = Color(1.0, 0.86, 0.74).lerp(Color(1.0, 0.6, 0.45), f)
+	_env.ambient_light_energy = lerpf(0.5, 0.36, f)
+	if hero.day_energy <= 0.0 and not _spent and Game.mode != "titan" and Game.day_ends:
+		_spent = true
+		hud.show_caption("You're spent. Time to head home…")
+		get_tree().create_timer(2.5).timeout.connect(hud.go_home)
