@@ -55,6 +55,8 @@ var _frozen := false
 var body_look: BodyLook
 ## Jumping and landing poses (heroes; created on first use).
 var air_pose: AirPose
+## Straightens the walk/run legs on our body (see GaitFix).
+var gait: GaitFix
 ## The animation blend tree: idle/walk/run blended by speed, plus two action slots that
 ## crossfade into each other, mixed over the top of the locomotion.
 var tree: AnimationTree
@@ -434,6 +436,10 @@ func _setup_animation() -> void:
 		if not names.is_empty():
 			_clip[key] = "%s/%s" % [file, names[0]]
 	_setup_tree()
+	if skeleton:
+		gait = GaitFix.new()
+		skeleton.add_child(gait)
+		skeleton.move_child(gait, 0)
 	play("idle", 0.0)
 
 
@@ -487,6 +493,8 @@ func _process(delta: float) -> void:
 	if _mix != _mix_target:
 		_mix = move_toward(_mix, _mix_target, _mix_rate * delta)
 		tree.set("parameters/mix/blend_amount", _mix)
+	if gait:
+		gait.amount = 0.0 if ragdolling else 1.0 - _mix
 	if _ab != _ab_target:
 		_ab = move_toward(_ab, _ab_target, _ab_rate * delta)
 		tree.set("parameters/ab/blend_amount", _ab)
