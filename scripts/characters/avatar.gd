@@ -40,6 +40,10 @@ var player: AnimationPlayer
 var current := ""
 var aim_right: ArmAim
 var aim_left: ArmAim
+## True while the body is a physics ragdoll (knocked flying, knocked out).
+var ragdolling := false
+var _sim: PhysicalBoneSimulator3D
+var _rag: Array[PhysicalBone3D] = []
 var _model: Node3D
 var _mat: ShaderMaterial
 var _clip := {}
@@ -90,6 +94,99 @@ func aim_arm(right: bool, dir: Vector3, amount: float) -> void:
 		return
 	a.target_dir = dir
 	a.amount = amount
+
+
+## Ragdoll bodies: [bone, end bone, radius, mass]. Built the first time they're needed.
+const RAG_BONES := [
+	["Hips", "Spine", 0.15, 12.0], ["Spine", "Chest", 0.14, 8.0], ["Chest", "UpperChest", 0.15, 8.0],
+	["UpperChest", "Neck", 0.16, 9.0], ["Head", "", 0.12, 5.0],
+	["LeftUpperArm", "LeftLowerArm", 0.055, 2.5], ["LeftLowerArm", "LeftHand", 0.045, 1.6],
+	["RightUpperArm", "RightLowerArm", 0.055, 2.5], ["RightLowerArm", "RightHand", 0.045, 1.6],
+	["LeftUpperLeg", "LeftLowerLeg", 0.08, 8.0], ["LeftLowerLeg", "LeftFoot", 0.06, 4.0], ["LeftFoot", "LeftToes", 0.05, 1.2],
+	["RightUpperLeg", "RightLowerLeg", 0.08, 8.0], ["RightLowerLeg", "RightFoot", 0.06, 4.0], ["RightFoot", "RightToes", 0.05, 1.2],
+]
+
+
+func _build_ragdoll() -> void:
+	_sim = PhysicalBoneSimulator3D.new()
+	skeleton.add_child(_sim)
+	var s := global_transform.basis.get_scale().x * _model.scale.x
+	for e in RAG_BONES:
+		var i := skeleton.find_bone(e[0])
+		if i < 0:
+			continue
+		var v := Vector3(0, 0.22, 0)
+		var j := skeleton.find_bone(e[1]) if e[1] != "" else -1
+		if j >= 0:
+			v = skeleton.get_bone_rest(j).origin
+		var pb := PhysicalBone3D.new()
+		pb.name = "rag_" + e[0]
+		pb.bone_name = e[0]
+		pb.joint_type = PhysicalBone3D.JOINT_TYPE_CONE
+		var loose: bool = e[0].contains("Arm") or e[0].contains("Leg") or e[0] == "Head"
+		pb.set("joint_constraints/swing_span", 70.0 if loose else 25.0)
+		pb.set("joint_constraints/twist_span", 25.0)
+		pb.mass = float(e[3]) * s * s * s
+		pb.friction = 0.8
+		pb.angular_damp = 1.5
+		pb.linear_damp = 0.1
+		pb.gravity_scale = 1.4
+		pb.collision_layer = 0
+		pb.collision_mask = Combat.WORLD
+		var cs := CollisionShape3D.new()
+		var cap := CapsuleShape3D.new()
+		var r: float = e[2]
+		cap.radius = r
+		cap.height = maxf(v.length() + r * 1.2, r * 2.1)
+		cs.shape = cap
+		var y := v.normalized() if v.length() > 0.001 else Vector3.UP
+		var x := y.cross(Vector3.FORWARD if absf(y.z) < 0.9 else Vector3.RIGHT).normalized()
+		cs.transform = Transform3D(Basis(x, y, x.cross(y)), v * 0.5)
+		pb.add_child(cs)
+		_sim.add_child(pb)
+		_rag.append(pb)
+
+
+## Goes limp and flies: `impulse` is a velocity in m/s (knockback) given to the whole body,
+## a little extra to the chest so it tumbles.
+func ragdoll(impulse: Vector3) -> void:
+	if skeleton == null:
+		return
+	if _sim == null:
+		_build_ragdoll()
+	if aim_right:
+		aim_right.amount = 0.0
+		aim_left.amount = 0.0
+	ragdolling = true
+	_sim.physical_bones_start_simulation()
+	var spin := Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)) * impulse.length() * 0.15
+	for pb in _rag:
+		var extra := spin if pb.bone_name in ["UpperChest", "Head"] else Vector3.ZERO
+		pb.apply_central_impulse((impulse + extra) * pb.mass)
+
+
+## Back to animation. Returns where the hips came to rest so the owner can stand up there.
+func end_ragdoll() -> Vector3:
+	var at := hips_position()
+	if _sim:
+		_sim.physical_bones_stop_simulation()
+	ragdolling = false
+	return at
+
+
+func hips_position() -> Vector3:
+	for pb in _rag:
+		if pb.bone_name == "Hips":
+			return pb.global_position
+	return global_position + Vector3.UP
+
+
+## True once the tumbling body has come (nearly) to rest.
+func ragdoll_settled() -> bool:
+	for pb in _rag:
+		if pb.linear_velocity.length() > 0.6:
+			return false
+	return true
 
 
 ## Freezes the pose in place (ice, stuns).

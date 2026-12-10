@@ -37,6 +37,9 @@ var _model: Node3D
 var avatar: Avatar
 var _flash := 0.0
 var _swing_t := 0.0
+var tumbling := false
+var _tumble_t := 0.0
+var _last_kb := Vector3.ZERO
 var _swing_dir := Vector3.ZERO
 var _swing_both := false
 var _vandal: Node3D
@@ -82,6 +85,9 @@ func _physics_process(delta: float) -> void:
 		return
 	_tick_status(delta)
 	if dead:
+		return
+	if tumbling:
+		_tumble_step(delta)
 		return
 	_attack_cd -= delta
 	_busy = maxf(0.0, _busy - delta)
@@ -352,9 +358,12 @@ func take_hit(info: Dictionary) -> void:
 		Comic.sfx(get_tree(), global_position + Vector3.UP * 2.0 * float(cfg["scale"]), words.pick_random(), info.get("color", Color(1, 0.8, 0.1)), 90 if d < 30.0 else 120)
 	var resist := float(cfg["resist"])
 	var kb: Vector3 = info.get("knockback", Vector3.ZERO)
+	_last_kb = kb * resist
 	if kb != Vector3.ZERO:
 		_knock += Vector3(kb.x, 0, kb.z) * resist
 		velocity.y += kb.y * resist
+	if (kb * resist).length() > 9.0 and not tumbling and hp > 0.0 and kind != "boss":
+		_tumble(kb * resist)
 	if info.has("burn"):
 		_burn = maxf(_burn, float(info["burn"]))
 		_burn_t = 2.5
@@ -419,14 +428,16 @@ func _die(award: bool) -> void:
 		Comic.sfx(get_tree(), global_position + Vector3.UP * 2.4 * float(cfg["scale"]), "K.O.!" if kind != "boss" else "KNOCKOUT!", Color(1, 1, 1), 110 if kind != "boss" else 200)
 	died.emit(self)
 	avatar.freeze(false)
-	avatar.aim_arm(true, Vector3.ZERO, 0.0)
-	avatar.aim_arm(false, Vector3.ZERO, 0.0)
 	avatar.set_glow(0.0, Color.BLACK)
-	avatar.play("knock_down", 0.08, 1.3)
+	avatar.set_flash(false)
+	# Knocked out cold: limp, flying the way the last hit sent them.
+	if not avatar.ragdolling:
+		avatar.ragdoll(_last_kb * 0.9 + Vector3.UP * 2.5)
 	var tw := create_tween()
-	tw.tween_interval(1.6)
-	tw.tween_property(_model, "scale", Vector3(0.05, 0.05, 0.05), 0.3)
-	tw.tween_callback(queue_free)
+	tw.tween_interval(3.0 if kind != "boss" else 6.0)
+	tw.tween_callback(func() -> void:
+		Comic.burst(get_tree(), avatar.hips_position(), Color(0.8, 0.8, 0.85), 14, 4.0, 0.6, 0.6)
+		queue_free())
 
 
 # --- Look -----------------------------------------------------------------
@@ -463,6 +474,28 @@ func _build_model() -> void:
 			label.pixel_size = 0.01
 			label.position.y = 2.25
 			avatar.add_child(label)
+
+
+## Knocked flying by a big hit; gets back up where the body lands.
+func _tumble(kb: Vector3) -> void:
+	tumbling = true
+	_tumble_t = 0.0
+	_knock = Vector3.ZERO
+	velocity = Vector3.ZERO
+	avatar.ragdoll(kb * 0.9 + Vector3.UP * 2.0)
+
+
+func _tumble_step(delta: float) -> void:
+	_tumble_t += delta
+	var hips := avatar.hips_position()
+	global_position = Vector3(hips.x, hips.y - 0.95 * float(cfg["scale"]), hips.z)
+	if _tumble_t > 0.7 and (avatar.ragdoll_settled() or _tumble_t > 2.2):
+		var at := avatar.end_ragdoll()
+		var hit := Combat.ray(self, at + Vector3.UP * 2.0, at + Vector3.DOWN * 8.0, Combat.WORLD, [get_rid()])
+		global_position = (hit["position"] if not hit.is_empty() else at) + Vector3.UP * 0.05
+		tumbling = false
+		_busy = 1.3
+		avatar.play_once("get_up", "idle", 0.1, 1.6)
 
 
 ## Swings an arm (or both) toward a world direction for a moment: punches, shots, slams, throws.

@@ -52,6 +52,13 @@ var _last_safe := Vector3.ZERO
 var _peak_fall := 0.0
 var _flash := 0.0
 var _shake := 0.0
+## Knocked flying: the body is a ragdoll until it settles, then the hero gets up.
+var tumbling := false
+var _tumble_t := 0.0
+var _recover := 0.0
+var _last_kb := Vector3.ZERO
+## Knockback (m/s) above this sends the hero flying.
+const TUMBLE_AT := 13.0
 
 
 func _ready() -> void:
@@ -128,6 +135,10 @@ func _physics_process(delta: float) -> void:
 	_shake = maxf(0.0, _shake - delta * 2.2)
 	camera.h_offset = randf_range(-1.0, 1.0) * _shake * 0.5
 	camera.v_offset = randf_range(-1.0, 1.0) * _shake * 0.5
+	if tumbling:
+		_tumble_step(delta)
+		return
+	_recover = maxf(0.0, _recover - delta)
 	if downed:
 		velocity.x = move_toward(velocity.x, 0.0, 30.0 * delta)
 		velocity.z = move_toward(velocity.z, 0.0, 30.0 * delta)
@@ -148,6 +159,8 @@ func _physics_process(delta: float) -> void:
 		speed *= 0.92
 	if busy:
 		speed *= 0.35
+	if _recover > 0.0:
+		speed = 0.0
 	if is_local and Input.is_action_just_pressed("movement_power"):
 		_use_movement_power(dir)
 	if flying:
@@ -257,12 +270,44 @@ func take_hit(info: Dictionary) -> void:
 	hp -= dmg
 	_since_hurt = 0.0
 	var kb: Vector3 = info.get("knockback", Vector3.ZERO)
+	_last_kb = kb
 	velocity += kb * 0.6
 	_set_flash(true)
 	_flash = 0.12
 	health_changed.emit(hp, max_hp)
 	if hp <= 0.0:
 		_knock_out()
+	elif kb.length() > TUMBLE_AT and not tumbling:
+		_tumble(kb)
+
+
+## Sent flying by a big hit (titan swipes and stomps, Big Mo's charge, brute slams).
+func _tumble(kb: Vector3) -> void:
+	tumbling = true
+	_tumble_t = 0.0
+	flying = false
+	velocity = Vector3.ZERO
+	avatar.ragdoll(kb * 0.85 + Vector3.UP * 2.0)
+	Comic.sfx(get_tree(), global_position + Vector3.UP * 2.0, ["OOF!", "WHUMP!", "AAARGH!"].pick_random(), Color(1, 1, 1), 100)
+
+
+func _tumble_step(delta: float) -> void:
+	_tumble_t += delta
+	# The hero (camera, collider) rides along with the flying body.
+	var hips := avatar.hips_position()
+	global_position = Vector3(hips.x, hips.y - 0.95, hips.z)
+	if not downed and _tumble_t > 0.8 and (avatar.ragdoll_settled() or _tumble_t > 2.6):
+		_stand_up()
+
+
+func _stand_up() -> void:
+	var at := avatar.end_ragdoll()
+	var hit := Combat.ray(self, at + Vector3.UP * 2.0, at + Vector3.DOWN * 8.0, Combat.WORLD, [get_rid()])
+	global_position = (hit["position"] if not hit.is_empty() else at - Vector3.UP * 0.95) + Vector3.UP * 0.05
+	velocity = Vector3.ZERO
+	tumbling = false
+	_recover = 1.4
+	avatar.play_once("get_up", "idle", 0.1, 1.5)
 
 
 func _knock_out() -> void:
@@ -271,17 +316,22 @@ func _knock_out() -> void:
 	hp = 0.0
 	Comic.sfx(get_tree(), global_position + Vector3.UP * 2.5, "K.O.!", Color(1, 1, 1), 160)
 	model.rotation.x = 0.0
-	avatar.aim_arm(true, Vector3.ZERO, 0.0)
-	avatar.aim_arm(false, Vector3.ZERO, 0.0)
-	avatar.play("knock_down", 0.1)
+	if not tumbling:
+		tumbling = true
+		_tumble_t = 0.0
+		avatar.ragdoll(_last_kb * 0.85 + Vector3.UP * 2.0)
 	knocked_out.emit()
 	await get_tree().create_timer(3.0).timeout
 	if not is_inside_tree():
 		return
 	downed = false
 	hp = max_hp
+	if avatar.ragdolling:
+		avatar.end_ragdoll()
+	tumbling = false
+	_recover = 1.4
 	global_position = _last_safe + Vector3.UP * 0.5
-	avatar.play_once("get_up", "idle_fight")
+	avatar.play_once("get_up", "idle_fight", 0.1, 1.5)
 	health_changed.emit(hp, max_hp)
 	Comic.sfx(get_tree(), global_position + Vector3.UP * 2.5, "BACK IN IT!", Game.power_info()["glow"], 100)
 	revived.emit()

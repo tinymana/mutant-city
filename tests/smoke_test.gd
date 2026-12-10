@@ -162,6 +162,27 @@ func _run() -> void:
 	check(titan.dead and int(game.stats["titan_kills"]) == 1, "the titan goes down and counts as a titan kill")
 	check(director.stage == "cleanup", "the director moves on after the titan (%s)" % director.stage)
 
+	# Knockbacks: big hits send heroes and gang members flying, then they get back up.
+	var tum := Enemy.new()
+	tum.setup("thug", hero, district)
+	main.add_child(tum)
+	tum.global_position = district.hero_spawn + Vector3(4, 0.3, 0)
+	await _frames(10)
+	tum.take_hit({"damage": 1.0, "knockback": Vector3(13, 7, 0)})
+	check(tum.tumbling and tum.avatar.ragdolling, "a big hit sends a thug flying")
+	await _frames(300)
+	check(not tum.tumbling and not tum.dead, "the thug gets back up")
+	tum.take_hit({"damage": 99999.0, "knockback": Vector3(-10, 5, 0)})
+	await _frames(5)
+	check(tum.avatar.ragdolling, "a knocked-out thug goes limp")
+	hero.global_position = district.hero_spawn
+	hero.downed = false
+	await _frames(5)
+	hero.take_hit({"damage": 1.0, "knockback": Vector3(0, 8, 20)})
+	check(hero.tumbling, "a titan-sized hit sends the hero flying")
+	await _frames(300)
+	check(not hero.tumbling and not hero.avatar.ragdolling, "the hero gets back up")
+
 	# Character creator: edit a hero, save it, and the game plays as that hero.
 	var creator: Node = load("res://scenes/creator.tscn").instantiate()
 	get_tree().root.add_child(creator)
