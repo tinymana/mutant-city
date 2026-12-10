@@ -74,4 +74,38 @@ func _run() -> void:
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png(out + "/closeup.png")
 	print("saved closeup")
+	await _crowd()
 	get_tree().quit()
+
+
+## A crowd of residents and the Red Hand gang, to check variety.
+func _crowd() -> void:
+	for c in get_children():
+		if c is Avatar:
+			c.queue_free()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 99
+	for i in 14:
+		var a := Avatar.new()
+		add_child(a)
+		var g := "male" if rng.randf() < 0.5 else "female"
+		a.build(g, Avatar.random_civilian_look(rng, g))
+		a.position = Vector3(-7.0 + (i % 7) * 2.3, 0, -2.2 * float(i / 7))
+		a.play(["idle", "walk", "idle_alt", "clap"][i % 4], 0.0)
+	var gang := ["thug", "thug", "gunner", "brute", "boss"]
+	for i in gang.size():
+		var a := Avatar.new()
+		add_child(a)
+		a.build("female" if i == 1 else "male", Avatar.gang_look(gang[i], rng))
+		a.scale = Vector3.ONE * (1.25 if gang[i] == "brute" else (1.6 if gang[i] == "boss" else 1.0))
+		a.position = Vector3(-6.0 + i * 2.8, 0, 2.6)
+		a.play("idle_fight", 0.0)
+	var cam := get_viewport().get_camera_3d()
+	cam.position = Vector3(0, 3.2, 12.5)
+	cam.look_at(Vector3(0, 1.0, 0))
+	cam.fov = 55
+	for i in 40:
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(out + "/crowd.png")
+	print("saved crowd")

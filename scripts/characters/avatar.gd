@@ -12,7 +12,7 @@ const HAIR := [Color(0.08, 0.06, 0.05), Color(0.25, 0.15, 0.08), Color(0.55, 0.3
 
 ## Each animation file becomes a library; its first clip plays under this short name.
 const ANIMS := {
-	"idle": "idle", "idle_alt": "idle_alt", "idle_fight": "idle_fight", "walk": "walk", "run": "run",
+	"idle": "idle", "idle_alt": "idle_alt", "idle_fight": "idle", "walk": "walk", "run": "run",
 	"strafe_left": "strafe_left", "strafe_right": "strafe_right", "jump": "jump", "fall": "fall",
 	"knock_down": "knock_down", "get_up": "get_up", "stand_up": "stand_up", "ground_slam": "ground_slam",
 	"backflip": "backflip", "wall_flip": "wall_flip", "sprint_roll": "sprint_roll", "cheer": "cheer_fist_pump",
@@ -265,26 +265,125 @@ func play_once(key: String, after := "idle", blend := 0.15, speed := 1.0) -> voi
 		play(after)
 
 
-static func random_civilian_look(rng: RandomNumberGenerator) -> Dictionary:
-	var skin: Color = SKIN_TONES[rng.randi_range(0, SKIN_TONES.size() - 1)]
-	var shirt := Color.from_hsv(rng.randf(), rng.randf_range(0.2, 0.7), rng.randf_range(0.45, 0.9))
-	var pants := Color.from_hsv(rng.randf_range(0.55, 0.7), rng.randf_range(0.1, 0.5), rng.randf_range(0.15, 0.5)) if rng.randf() < 0.7 else Color(0.75, 0.65, 0.45)
-	var shoes := Color.from_hsv(rng.randf(), rng.randf_range(0.0, 0.4), rng.randf_range(0.1, 0.9))
-	var long_sleeves := rng.randf() < 0.5
-	var costume := {"torso": shirt, "upperarm": shirt, "hips": pants, "thighs": pants, "shins": pants, "feet": shoes}
-	if long_sleeves:
-		costume["forearm"] = shirt
+## City residents: an outfit archetype, then everything else rolled so no two match.
+const OUTFITS := ["casual", "casual", "jeans_tee", "business", "worker", "athletic", "dress", "hoodie", "elder", "courier"]
+
+
+static func _rc(rng: RandomNumberGenerator, list: Array) -> Variant:
+	return list[rng.randi_range(0, list.size() - 1)]
+
+
+static func random_civilian_look(rng: RandomNumberGenerator, gender := "male") -> Dictionary:
+	var skin: Color = _rc(rng, SKIN_TONES)
+	var hair: Color = _rc(rng, HAIR)
+	var bright := Color.from_hsv(rng.randf(), rng.randf_range(0.35, 0.8), rng.randf_range(0.55, 0.95))
+	var muted := Color.from_hsv(rng.randf(), rng.randf_range(0.05, 0.35), rng.randf_range(0.25, 0.75))
+	var denim := Color.from_hsv(rng.randf_range(0.58, 0.64), rng.randf_range(0.35, 0.6), rng.randf_range(0.25, 0.55))
+	var dark := Color.from_hsv(rng.randf(), rng.randf_range(0.0, 0.25), rng.randf_range(0.08, 0.25))
+	var khaki := Color(0.72, 0.64, 0.46).lerp(muted, 0.25)
+	var shoes: Color = _rc(rng, [Color(0.1, 0.08, 0.07), Color(0.92, 0.92, 0.9), Color(0.4, 0.26, 0.14), bright.darkened(0.2)])
+	var outfit: String = _rc(rng, OUTFITS)
+	var c := {}
+	var pats := {}
+	var pieces := {}
+	var top: Color = bright if rng.randf() < 0.6 else muted
+	var bottom: Color = denim if rng.randf() < 0.5 else (khaki if rng.randf() < 0.5 else dark)
+	var styles := ["crop", "crop", "afro", "none", "mohawk"] if gender == "male" else ["long", "ponytail", "bun", "afro", "crop", "long"]
+	var hair_style: String = _rc(rng, styles)
+	var body := {"Muscle": rng.randf_range(0.0, 0.45), "Slim": rng.randf_range(0.0, 0.7), "Heavy": 0.0}
+	if rng.randf() < 0.4:
+		body["Heavy"] = rng.randf_range(0.2, 1.0)
+	match outfit:
+		"business":
+			var suit: Color = _rc(rng, [dark, Color(0.2, 0.22, 0.3), Color(0.35, 0.33, 0.32), Color(0.45, 0.38, 0.3)])
+			c = {"torso": suit, "upperarm": suit, "forearm": suit, "hips": suit, "thighs": suit, "shins": suit, "feet": Color(0.08, 0.06, 0.05)}
+			pats["torso"] = 2
+			pieces["belt"] = Color(0.1, 0.08, 0.06)
+		"worker":
+			var vest: Color = _rc(rng, [Color(1.0, 0.5, 0.05), Color(0.95, 0.85, 0.1)])
+			c = {"torso": vest, "upperarm": muted, "hips": denim, "thighs": denim, "shins": denim, "feet": Color(0.45, 0.3, 0.15)}
+			pats["torso"] = 1
+			pieces = {"boots": Color(0.45, 0.3, 0.15), "gloves": Color(0.75, 0.6, 0.35), "belt": Color(0.25, 0.18, 0.1)}
+			body["Muscle"] = rng.randf_range(0.3, 0.8)
+		"athletic":
+			c = {"torso": bright, "hips": dark, "thighs": dark, "feet": shoes}
+			pats["torso"] = 2 if rng.randf() < 0.3 else 0
+			body["Slim"] = rng.randf_range(0.3, 0.9)
+			body["Heavy"] = 0.0
+		"dress":
+			c = {"torso": bright, "hips": bright, "thighs": bright, "feet": shoes}
+			if rng.randf() < 0.5:
+				c["upperarm"] = bright
+			pats["torso"] = 1 if rng.randf() < 0.25 else 0
+		"hoodie":
+			c = {"torso": top, "upperarm": top, "forearm": top, "neck": top, "hips": bottom, "thighs": bottom, "shins": bottom, "feet": shoes}
+		"elder":
+			hair = Color(0.82, 0.82, 0.84)
+			var cardigan := muted.lightened(0.15)
+			c = {"torso": cardigan, "upperarm": cardigan, "forearm": cardigan, "hips": khaki, "thighs": khaki, "shins": khaki, "feet": Color(0.35, 0.25, 0.18)}
+			body["Heavy"] = rng.randf_range(0.0, 0.6)
+			body["Muscle"] = 0.0
+		"courier":
+			c = {"torso": bright, "upperarm": bright, "hips": dark, "thighs": dark, "feet": shoes}
+			pieces = {"gloves": dark, "boots": dark}
+		"jeans_tee":
+			c = {"torso": top, "upperarm": top, "hips": denim, "thighs": denim, "shins": denim, "feet": shoes}
+		_:
+			c = {"torso": top, "upperarm": top, "hips": bottom, "thighs": bottom, "feet": shoes}
+			if rng.randf() < 0.55:
+				c["shins"] = bottom
+			if rng.randf() < 0.4:
+				c["forearm"] = top
+			if rng.randf() < 0.2:
+				pats["torso"] = _rc(rng, [1, 2, 3])
 	return {
-		"body": {"Muscle": rng.randf_range(0.0, 0.4), "Slim": rng.randf_range(0.0, 0.6), "Heavy": rng.randf_range(0.0, 0.7) * float(rng.randf() < 0.5)},
-		"height": rng.randf_range(0.92, 1.05),
+		"body": body,
+		"height": rng.randf_range(0.9, 1.07),
 		"skin": skin,
-		"hair": HAIR[rng.randi_range(0, HAIR.size() - 1)],
-		"costume": costume,
-		"patterns": {"torso": 1 if rng.randf() < 0.2 else 0},
-		"accent": shirt.darkened(0.35),
-		"hair_style": ["crop", "crop", "afro", "long", "ponytail", "bun", "none"][rng.randi_range(0, 6)],
-		"pieces": {"boots": shoes} if rng.randf() < 0.3 else {},
+		"hair": hair,
+		"costume": c,
+		"patterns": pats,
+		"accent": top.darkened(0.4) if outfit != "business" else Color(0.92, 0.92, 0.95),
+		"hair_style": hair_style,
+		"pieces": pieces,
 	}
+
+
+## The Red Hand gang: street clothes with red, a red bandana mask, and tougher builds.
+static func gang_look(kind: String, rng: RandomNumberGenerator) -> Dictionary:
+	var red := Color(0.82, 0.1, 0.1)
+	var jacket: Color = _rc(rng, [Color(0.15, 0.15, 0.18), Color(0.25, 0.27, 0.3), Color(0.35, 0.18, 0.4), Color(0.4, 0.3, 0.22), Color(0.12, 0.2, 0.15)])
+	var pants: Color = _rc(rng, [Color(0.12, 0.12, 0.16), Color(0.22, 0.26, 0.4), Color(0.3, 0.28, 0.24)])
+	var look := {
+		"body": {"Muscle": rng.randf_range(0.3, 0.8), "Slim": rng.randf_range(0.0, 0.4), "Heavy": rng.randf_range(0.0, 0.4)},
+		"height": rng.randf_range(0.95, 1.05),
+		"skin": _rc(rng, SKIN_TONES),
+		"hair": _rc(rng, HAIR),
+		"costume": {"torso": jacket, "upperarm": jacket, "forearm": jacket if rng.randf() < 0.6 else red, "hips": pants, "thighs": pants, "shins": pants, "feet": Color(0.08, 0.07, 0.07), "mask": red},
+		"patterns": {"torso": 2 if rng.randf() < 0.4 else 0},
+		"accent": red,
+		"hair_style": _rc(rng, ["crop", "mohawk", "none", "crop", "afro"]),
+		"pieces": {"gloves": red if rng.randf() < 0.5 else Color(0.08, 0.07, 0.07)},
+	}
+	match kind:
+		"gunner":
+			look["costume"]["torso"] = Color(0.42, 0.2, 0.5)
+			look["pieces"]["belt"] = Color(0.1, 0.08, 0.06)
+		"brute":
+			look["body"] = {"Muscle": 0.6, "Heavy": rng.randf_range(0.3, 0.8), "Huge": rng.randf_range(0.6, 1.0)}
+			look["pieces"] = {"shoulders": Color(0.55, 0.58, 0.64), "gloves": red, "boots": Color(0.1, 0.08, 0.08), "belt": red}
+		"boss":
+			var coat := Color(0.7, 0.1, 0.1)
+			look["body"] = {"Muscle": 0.8, "Heavy": 0.6, "Huge": 1.0}
+			look["costume"] = {"torso": coat, "upperarm": coat, "forearm": Color(0.2, 0.18, 0.22), "hips": Color(0.12, 0.1, 0.14), "thighs": Color(0.12, 0.1, 0.14), "shins": Color(0.12, 0.1, 0.14), "feet": Color(0.08, 0.07, 0.07), "mask": Color(0.12, 0.1, 0.14)}
+			look["patterns"] = {"torso": 3}
+			look["accent"] = Color(0.95, 0.8, 0.2)
+			look["emblem"] = true
+			look["emblem_color"] = Color(0.95, 0.8, 0.2)
+			look["hair_style"] = "mohawk"
+			look["hair"] = Color(0.85, 0.1, 0.1)
+			look["pieces"] = {"shoulders": Color(0.85, 0.85, 0.9), "gloves": Color(0.2, 0.18, 0.22), "boots": Color(0.2, 0.18, 0.22), "belt": Color(0.95, 0.8, 0.2), "cape": Color(0.25, 0.05, 0.05)}
+	return look
 
 
 static func hero_look(power: String) -> Dictionary:

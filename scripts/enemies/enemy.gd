@@ -34,10 +34,11 @@ var _freeze_t := 0.0
 var _stun_t := 0.0
 var _knock := Vector3.ZERO
 var _model: Node3D
-var _limbs := {}
-var _mats: Array[ShaderMaterial] = []
-var _anim := 0.0
+var avatar: Avatar
 var _flash := 0.0
+var _swing_t := 0.0
+var _swing_dir := Vector3.ZERO
+var _swing_both := false
 var _vandal: Node3D
 var _think := 0.0
 var _avoid := 0.0
@@ -192,7 +193,7 @@ func _attack(at_city: bool) -> void:
 	match kind:
 		"thug":
 			_busy = 0.35
-			_limbs["arm1"].rotation.x = -2.4
+			_swing(Vector3(sin(_model.rotation.y), 0.1, cos(_model.rotation.y)), 0.45, false)
 			await get_tree().create_timer(0.3).timeout
 			if dead or not is_inside_tree():
 				return
@@ -205,6 +206,7 @@ func _attack(at_city: bool) -> void:
 			if at_city:
 				return
 			_busy = 0.25
+			_swing(target.global_position + Vector3.UP * 1.1 - global_position - Vector3.UP * 1.4, 0.5, false)
 			var from := global_position + Vector3.UP * 1.4
 			var aim := target.global_position + Vector3.UP * 1.1 - from
 			aim = aim.normalized().rotated(Vector3.UP, randf_range(-0.05, 0.05))
@@ -218,14 +220,14 @@ func _attack(at_city: bool) -> void:
 
 func _slam(radius: float, windup: float, damage: float, building: float) -> void:
 	_busy = windup + 0.3
-	_limbs["arm1"].rotation.x = -2.8
-	_limbs["arm-1"].rotation.x = -2.8
+	_swing(Vector3.UP, windup, true)
 	var warn := _warning_disc(radius)
 	await get_tree().create_timer(windup).timeout
 	if is_instance_valid(warn):
 		warn.queue_free()
 	if dead or not is_inside_tree():
 		return
+	_swing(Vector3(sin(_model.rotation.y), -1.2, cos(_model.rotation.y)), 0.35, true)
 	Comic.ring(get_tree(), global_position, radius, Color(1.0, 0.35, 0.25), 0.3)
 	Comic.burst(get_tree(), global_position, Color(0.7, 0.6, 0.55), 30, 9.0, 0.5, 0.6)
 	Comic.sfx(get_tree(), global_position + Vector3.UP * 3.0, ["THOOM!", "KA-RUNCH!"].pick_random(), Color(1.0, 0.4, 0.3), 130)
@@ -308,10 +310,11 @@ func _charge_step(delta: float) -> void:
 
 func _throw() -> void:
 	_busy = 0.9
-	_limbs["arm1"].rotation.x = -3.0
+	_swing(Vector3.UP, 0.5, false)
 	await get_tree().create_timer(0.5).timeout
 	if dead or not is_inside_tree() or target == null:
 		return
+	_swing(target.global_position - global_position, 0.3, false)
 	var from := global_position + Vector3.UP * 5.5
 	var dest := target.global_position + target.velocity * 0.6
 	var flat := dest - from
@@ -415,9 +418,13 @@ func _die(award: bool) -> void:
 		Game.bump("kos")
 		Comic.sfx(get_tree(), global_position + Vector3.UP * 2.4 * float(cfg["scale"]), "K.O.!" if kind != "boss" else "KNOCKOUT!", Color(1, 1, 1), 110 if kind != "boss" else 200)
 	died.emit(self)
+	avatar.freeze(false)
+	avatar.aim_arm(true, Vector3.ZERO, 0.0)
+	avatar.aim_arm(false, Vector3.ZERO, 0.0)
+	avatar.set_glow(0.0, Color.BLACK)
+	avatar.play("knock_down", 0.08, 1.3)
 	var tw := create_tween()
-	tw.tween_property(_model, "rotation:x", -PI * 0.5, 0.35).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
-	tw.tween_interval(0.8)
+	tw.tween_interval(1.6)
 	tw.tween_property(_model, "scale", Vector3(0.05, 0.05, 0.05), 0.3)
 	tw.tween_callback(queue_free)
 
@@ -426,41 +433,25 @@ func _die(award: bool) -> void:
 
 func _build_model() -> void:
 	var s := float(cfg["scale"])
-	var jacket: Color = cfg["jacket"]
-	var skin: Color = cfg["skin"]
-	var red := Color(0.86, 0.14, 0.14)
-	_model = Node3D.new()
-	_model.scale = Vector3.ONE * s
-	add_child(_model)
-	for side in [-1, 1]:
-		var hip := Node3D.new()
-		hip.position = Vector3(0.2 * side, 0.92, 0)
-		_model.add_child(hip)
-		_own(Comic.capsule(hip, 0.16, 0.92, Color(0.18, 0.18, 0.24), Vector3(0, -0.44, 0)))
-		_limbs["leg%d" % side] = hip
-		var shoulder := Node3D.new()
-		shoulder.position = Vector3(0.45 * side, 1.55, 0)
-		_model.add_child(shoulder)
-		_own(Comic.capsule(shoulder, 0.14 if kind != "brute" else 0.2, 0.8, jacket, Vector3(0, -0.36, 0)))
-		_own(Comic.sphere(shoulder, 0.15, skin, Vector3(0, -0.8, 0)))
-		_limbs["arm%d" % side] = shoulder
-	_own(Comic.box(_model, Vector3(0.82, 0.75, 0.46), jacket, Vector3(0, 1.3, 0)))
-	_own(Comic.sphere(_model, 0.27, skin, Vector3(0, 1.92, 0)))
-	Comic.box(_model, Vector3(0.5, 0.16, 0.1), red, Vector3(0, 1.84, 0.23))
-	Comic.box(_model, Vector3(0.84, 0.14, 0.48), red, Vector3(0, 1.6, 0))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = randi()
+	var gender := "male"
+	if (kind == "thug" or kind == "gunner") and rng.randf() < 0.35:
+		gender = "female"
+	avatar = Avatar.new()
+	avatar.scale = Vector3.ONE * s
+	add_child(avatar)
+	avatar.build(gender, Avatar.gang_look(kind, rng))
+	_model = avatar
 	match kind:
 		"gunner":
-			Comic.box(_limbs["arm1"], Vector3(0.14, 0.2, 0.7), Comic.INK.lightened(0.15), Vector3(0, -0.78, 0.3))
+			var gun := Comic.box(avatar.bone_node("RightHand"), Vector3(0.07, 0.12, 0.42), Comic.INK.lightened(0.15), Vector3(0, 0.08, 0.12))
+			gun.rotation.x = PI * 0.5
 		"brute":
-			var shield := Comic.box(_model, Vector3(1.2, 1.4, 0.16), Color(0.62, 0.66, 0.72), Vector3(0, 1.2, 0.55))
-			Comic.box(shield, Vector3(0.5, 0.5, 0.06), red, Vector3(0, 0.1, 0.1))
+			var shield := Comic.box(avatar.bone_node("LeftLowerArm"), Vector3(0.8, 0.95, 0.1), Color(0.62, 0.66, 0.72), Vector3(0.12, 0.12, 0.0))
+			shield.rotation.y = PI * 0.5
+			Comic.box(shield, Vector3(0.34, 0.34, 0.06), Color(0.86, 0.14, 0.14), Vector3(0, 0.05, 0.07))
 		"boss":
-			for k in 5:
-				var spike := Comic.box(_model, Vector3(0.12, 0.35, 0.12), Color(0.85, 0.85, 0.9), Vector3(-0.3 + k * 0.15, 1.75, -0.2))
-				spike.rotation.x = -0.4
-			var eyes := Comic.box(_model, Vector3(0.36, 0.07, 0.04), Color(1.0, 0.85, 0.2), Vector3(0, 1.97, 0.27), false)
-			eyes.material_override = Comic.glow_material(Color(1.0, 0.85, 0.2))
-			Comic.box(_model, Vector3(1.1, 0.4, 0.6), Color(0.2, 0.18, 0.22), Vector3(0, 1.62, -0.05))
 			var label := Label3D.new()
 			label.text = "BIG MO"
 			label.font = Comic.font()
@@ -470,25 +461,27 @@ func _build_model() -> void:
 			label.modulate = Color(1.0, 0.3, 0.25)
 			label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 			label.pixel_size = 0.01
-			label.position.y = 2.7
-			_model.add_child(label)
+			label.position.y = 2.25
+			avatar.add_child(label)
 
 
-func _own(mi: MeshInstance3D) -> void:
-	var m: ShaderMaterial = (mi.material_override as ShaderMaterial).duplicate(true)
-	m.set_meta("base", m.get_shader_parameter("albedo"))
-	mi.material_override = m
-	_mats.append(m)
+## Swings an arm (or both) toward a world direction for a moment: punches, shots, slams, throws.
+func _swing(dir: Vector3, time: float, both: bool) -> void:
+	_swing_dir = dir
+	_swing_t = time
+	_swing_both = both
 
 
 func _tint() -> void:
-	for m in _mats:
-		var base: Color = m.get_meta("base")
-		if _flash > 0.0:
-			m.set_shader_parameter("emission_color", Color(0.8, 0.8, 0.8))
-		else:
-			m.set_shader_parameter("emission_color", Color(0.35, 0.0, 0.0) if phase == 2 else Color.BLACK)
-		m.set_shader_parameter("albedo", base.lerp(Color(0.7, 0.9, 1.0), 0.6) if _freeze_t > 0.0 else base)
+	if avatar == null:
+		return
+	if _flash > 0.0:
+		avatar.set_flash(true, Color(0.75, 0.75, 0.75))
+	elif _freeze_t > 0.0:
+		avatar.set_flash(true, Color(0.25, 0.45, 0.6))
+	else:
+		avatar.set_flash(false)
+	avatar.set_glow(0.6 if phase == 2 else 0.0, Color(1.0, 0.1, 0.05))
 
 
 func _show_ice(on: bool) -> void:
@@ -509,12 +502,20 @@ func _show_ice(on: bool) -> void:
 
 
 func _animate(delta: float, speed: float, frozen: bool) -> void:
+	avatar.freeze(frozen)
 	if frozen:
 		return
-	_anim += delta * (3.0 + speed * 1.2)
-	var swing := sin(_anim) * 0.7 * clampf(speed / 5.0, 0.0, 1.0)
-	_limbs["leg-1"].rotation.x = swing
-	_limbs["leg1"].rotation.x = -swing
-	if _busy <= 0.0:
-		_limbs["arm-1"].rotation.x = lerpf(_limbs["arm-1"].rotation.x, -swing * 0.7, 10.0 * delta)
-		_limbs["arm1"].rotation.x = lerpf(_limbs["arm1"].rotation.x, swing * 0.7, 10.0 * delta)
+	_swing_t = maxf(0.0, _swing_t - delta)
+	var aim := clampf(_swing_t / 0.12, 0.0, 1.0)
+	avatar.aim_arm(true, _swing_dir, aim)
+	avatar.aim_arm(false, _swing_dir, aim if _swing_both else 0.0)
+	var s := float(cfg["scale"])
+	var real := speed / s
+	if kind == "boss" and _charge_t > 0.0:
+		avatar.play("run", 0.15, 1.8)
+	elif real > 3.2:
+		avatar.play("run", 0.2, clampf(real / 5.5, 0.8, 1.8))
+	elif real > 0.4:
+		avatar.play("walk", 0.2, clampf(real / 1.5, 0.7, 1.8))
+	else:
+		avatar.play("idle_fight", 0.25)
