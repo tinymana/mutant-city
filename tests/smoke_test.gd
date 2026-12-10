@@ -157,6 +157,32 @@ func _run() -> void:
 	titan._begin("stomp")
 	await _frames(160)
 	check(int(game.stats["floors_lost"]) > lost_before, "the titan wrecks buildings (%d floors)" % (int(game.stats["floors_lost"]) - lost_before))
+	# Car toss: it bites a car and flings it.
+	var car: Car = null
+	for c in district.cars:
+		if is_instance_valid(c) and not c.is_wreck:
+			car = c
+			break
+	car.global_position = titan.global_position + titan.forward() * 10.0
+	titan._prey = car
+	titan._begin("grab_car")
+	await _frames(80)
+	check(titan._held == car, "the titan picks up a car in its jaws")
+	await _frames(120)
+	check(car.thrown or car.is_wreck, "and throws it")
+	# Snatch: it grabs a resident; hitting its head makes it let go.
+	var civ := Civilian.new()
+	district.add_child(civ)
+	civ.global_position = titan.global_position + titan.forward() * 10.0
+	civ.setup(district.rng)
+	titan._prey = civ
+	titan._begin("snatch")
+	await _frames(80)
+	check(civ.held, "the titan snatches a resident")
+	for k in 4:
+		titan.take_hit({"damage": 60.0, "point": titan.bone_pos("head")})
+	await _frames(5)
+	check(not civ.held, "hitting its head makes it drop them")
 	titan.take_hit({"damage": 9999999.0})
 	await _frames(10)
 	check(titan.dead and int(game.stats["titan_kills"]) == 1, "the titan goes down and counts as a titan kill")

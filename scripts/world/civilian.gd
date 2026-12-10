@@ -17,6 +17,9 @@ var _pause := 0.0
 var _idle_anim := "idle"
 var _help: Label3D
 var _t := 0.0
+## In a titan's jaws.
+var held := false
+var _fall_t := 0.0
 
 
 func setup(rng: RandomNumberGenerator, is_trapped := false, outfits: Array = []) -> void:
@@ -80,8 +83,64 @@ func rescue() -> void:
 	tw.tween_callback(queue_free)
 
 
+## Snatched by a titan.
+func grab() -> void:
+	held = true
+	velocity = Vector3.ZERO
+	collision_layer = 0
+	avatar.play("fall", 0.1)
+	if _help == null:
+		_help = Label3D.new()
+		_help.font = Comic.font()
+		_help.font_size = 84
+		_help.outline_size = 18
+		_help.outline_modulate = Comic.INK
+		_help.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		_help.no_depth_test = true
+		_help.pixel_size = 0.01
+		_help.position.y = 2.6
+		add_child(_help)
+	_help.text = "HEEELP!"
+	_help.modulate = Color(1, 1, 1)
+	_help.visible = true
+
+
+## Dropped when a hero makes the titan let go: tumbles down, gets up and cheers.
+func drop(vel: Vector3) -> void:
+	held = false
+	collision_layer = Combat.CIVILIANS
+	_fall_t = 0.0
+	avatar.ragdoll(vel)
+	if _help:
+		_help.text = "THANK YOU!"
+		_help.modulate = Color(1.0, 0.85, 0.2)
+
+
+func eaten() -> void:
+	queue_free()
+
+
 func _physics_process(delta: float) -> void:
 	_t += delta
+	if held:
+		return
+	if avatar.ragdolling:
+		_fall_t += delta
+		var hips := avatar.hips_position()
+		global_position = Vector3(hips.x, hips.y - 0.9, hips.z)
+		if _fall_t > 0.8 and (avatar.ragdoll_settled() or _fall_t > 3.0):
+			var at := avatar.end_ragdoll()
+			var hit := Combat.ray(self, at + Vector3.UP * 2.0, at + Vector3.DOWN * 30.0, Combat.WORLD, [get_rid()])
+			global_position = (hit["position"] if not hit.is_empty() else at) + Vector3.UP * 0.05
+			home = global_position
+			_target = home
+			_pause = 4.0
+			avatar.play_once("get_up", "cheer", 0.1, 1.4)
+			if _help:
+				var tw := create_tween()
+				tw.tween_interval(3.5)
+				tw.tween_callback(func() -> void: _help.visible = false)
+		return
 	if trapped:
 		if _help:
 			_help.position.y = 2.6 + sin(_t * 4.0) * 0.12

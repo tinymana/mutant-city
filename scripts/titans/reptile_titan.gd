@@ -56,6 +56,14 @@ var _tail_vel: Array[float] = []
 var _last_yaw := 0.0
 var _flinch := 0.0
 var _flinch_dir := 0.0
+# Grabbing: a car to throw or someone to eat, held in the jaws.
+var _prey: Node3D
+var _held: Node3D
+var _grab_from := Vector3.ZERO
+var _grab_t := 0.0
+var _rescue := 0.0
+var _head_shake := 0.0
+const RESCUE_DAMAGE := 140.0
 # Ragdoll.
 var _sim: PhysicalBoneSimulator3D
 var _bodies: Array[PhysicalBone3D] = []
@@ -115,11 +123,16 @@ func _physics_process(delta: float) -> void:
 			_do_stomp(delta)
 		"breath":
 			_do_breath(delta, target)
+		"grab_car":
+			_do_grab_car(delta, target)
+		"snatch":
+			_do_snatch(delta)
 		"dying":
 			_do_dying(delta)
 	if not _ragdolling:
 		_aim_head(target, delta)
 		_apply_pose(delta)
+		_carry(delta)
 	else:
 		_crush(delta)
 	super._physics_process(delta)
@@ -172,10 +185,18 @@ func _do_walk(delta: float, target: Vector3) -> void:
 	_move_cd -= delta
 	if _move_cd <= 0.0:
 		var behind := absf(off) > 1.9
+		var car := _nearest_car(34.0)
+		var victim := _nearest_victim(34.0)
 		if dist < 26.0 and behind:
 			_begin("swipe")
 		elif dist < 30.0:
 			_begin("stomp" if randf() < 0.6 else "swipe")
+		elif car and randf() < 0.45:
+			_prey = car
+			_begin("grab_car")
+		elif victim and randf() < 0.4:
+			_prey = victim
+			_begin("snatch")
 		elif dist < 120.0 and randf() < 0.65:
 			_begin("breath")
 		else:
@@ -192,6 +213,10 @@ func _begin(s: String) -> void:
 			_sweep = randf_range(-0.5, -0.35) * (1.0 if randf() < 0.5 else -1.0)
 		"stomp":
 			caption.emit("It's rearing up! Get clear of the stomp!")
+		"grab_car":
+			caption.emit("It's going for a car!")
+		"snatch":
+			_rescue = 0.0
 
 
 func _do_roar(delta: float) -> void:
@@ -306,6 +331,183 @@ func _do_breath(delta: float, target: Vector3) -> void:
 		_set_state("walk")
 
 
+# --- Grabbing, throwing and eating -------------------------------------------------
+
+func _nearest_car(max_d: float) -> Car:
+	if district == null:
+		return null
+	var best: Car = null
+	var best_d := max_d
+	var front := global_position + forward() * 12.0
+	for c in district.cars:
+		if is_instance_valid(c) and not c.is_wreck and not c.thrown and not c.cleared:
+			var d := Vector2(c.global_position.x - front.x, c.global_position.z - front.z).length()
+			if d < best_d:
+				best = c
+				best_d = d
+	return best
+
+
+## Residents first; the Red Hand will do in a pinch.
+func _nearest_victim(max_d: float) -> Node3D:
+	var best: Node3D = null
+	var best_d := max_d
+	var front := global_position + forward() * 12.0
+	var pool: Array = []
+	if district:
+		for c in district.civilians:
+			if is_instance_valid(c) and not c.trapped and not c.saved and not c.held and not c.avatar.ragdolling:
+				pool.append(c)
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if is_instance_valid(e) and e.kind != "boss" and not e.dead and not e.held and not e.tumbling:
+			pool.append(e)
+	for v in pool:
+		var d := Vector2(v.global_position.x - front.x, v.global_position.z - front.z).length()
+		if d < best_d:
+			best = v
+			best_d = d
+	return best
+
+
+## Lean down with the jaws open, clamp shut on the prey, and pull it up to the mouth.
+func _lunge(delta: float) -> void:
+	_speed = lerpf(_speed, 0.0, 4.0 * delta)
+	_lean = lerpf(_lean, 0.85, 3.0 * delta)
+	_head_pitch = lerpf(_head_pitch, 1.25, 3.0 * delta)
+	_jaw = lerpf(_jaw, 0.75, 5.0 * delta)
+	if is_instance_valid(_prey):
+		turn_toward(_prey.global_position, 0.8, delta)
+
+
+func _bite() -> bool:
+	if not is_instance_valid(_prey):
+		return false
+	_held = _prey
+	_prey = null
+	_grab_from = _held.global_position
+	_grab_t = 0.0
+	if _held is Car:
+		(_held as Car).hold()
+	else:
+		_held.grab()
+	Comic.sfx(get_tree(), _mouth() + Vector3.UP * 3.0, "CHOMP!", Color(1.0, 0.9, 0.4), 140)
+	return true
+
+
+func _mouth() -> Vector3:
+	return bone_pos("snout").lerp(bone_pos("jaw"), 0.5)
+
+
+## Whatever is in the jaws rides along, pulled in quickly at first.
+func _carry(delta: float) -> void:
+	if _held == null:
+		return
+	if not is_instance_valid(_held):
+		_held = null
+		return
+	_grab_t = minf(1.0, _grab_t + delta / 0.35)
+	var hang := 0.9 if _held is Car else 1.7
+	var at := _mouth() + Vector3.DOWN * hang
+	var p := _grab_from.lerp(at, _grab_t * _grab_t * (3.0 - 2.0 * _grab_t))
+	if _held is Car:
+		_held.global_transform = Transform3D(Basis(Vector3.UP, rotation.y + PI * 0.5).rotated(forward(), 0.4), p)
+	else:
+		_held.global_position = p
+		_held.rotation.y = rotation.y + PI + sin(_t * 9.0) * 0.4
+
+
+func _do_grab_car(delta: float, target: Vector3) -> void:
+	if state_t < 1.0:
+		_lunge(delta)
+		return
+	if _held == null and state_t - delta < 1.0:
+		if not _bite():
+			_set_state("walk")
+			return
+	_jaw = lerpf(_jaw, 0.15, 10.0 * delta)
+	if state_t < 2.1:
+		# Rear back with the car, aiming at the hero.
+		_lean = lerpf(_lean, -0.15, 3.0 * delta)
+		_head_pitch = lerpf(_head_pitch, -0.5, 3.0 * delta)
+		turn_toward(target, 0.6, delta)
+	elif _held is Car:
+		var car := _held as Car
+		_held = null
+		var from := car.global_position
+		var aim := target
+		if hero and is_instance_valid(hero):
+			aim += hero.velocity * 0.6
+		var g := float(ProjectSettings.get_setting("physics/3d/default_gravity", 9.8))
+		var flat := Vector3(aim.x - from.x, 0, aim.z - from.z)
+		var t := clampf(flat.length() / 34.0, 0.8, 2.4)
+		var vel := flat / t + Vector3.UP * ((aim.y - from.y) + 0.5 * g * t * t) / t
+		car.throw(vel, self)
+		_head_pitch = 0.3
+		_lean = 0.25
+		_jaw = 0.7
+		Comic.sfx(get_tree(), from + Vector3.UP * 4.0, "HRRRAAK!", Color(1.0, 0.6, 0.3), 160)
+		shake(from, 0.5)
+	if state_t > 2.9:
+		_set_state("walk")
+
+
+func _do_snatch(delta: float) -> void:
+	if state_t < 1.0:
+		_lunge(delta)
+		return
+	if _held == null and state_t - delta < 1.0:
+		if not _bite():
+			_set_state("walk")
+			return
+		caption.emit("TYRANNOX grabbed someone! Hit its HEAD to make it let go!")
+	if _held == null:
+		if state_t > 5.4:
+			_set_state("walk")
+		return
+	if _rescue >= RESCUE_DAMAGE:
+		_let_go(true)
+		return
+	if state_t < 4.3:
+		# Holds them up high and shakes its head, deciding.
+		_lean = lerpf(_lean, -0.12, 3.0 * delta)
+		_head_pitch = lerpf(_head_pitch, -0.45, 3.0 * delta)
+		_jaw = lerpf(_jaw, 0.15, 10.0 * delta)
+		_head_shake = sin(_t * 7.0) * 0.25
+	elif state_t < 4.7:
+		_head_shake = 0.0
+		_head_pitch = lerpf(_head_pitch, -0.9, 8.0 * delta)
+		_jaw = lerpf(_jaw, 0.85, 10.0 * delta)
+	else:
+		var victim := _held
+		_held = null
+		_jaw = 0.1
+		Comic.sfx(get_tree(), _mouth() + Vector3.UP * 4.0, "GULP!", Color(1.0, 0.9, 0.4), 180)
+		caption.emit("Too late…")
+		Game.bump("eaten")
+		if is_instance_valid(victim):
+			victim.eaten()
+
+
+func _let_go(rescued: bool) -> void:
+	var victim := _held
+	_held = null
+	_head_shake = 0.0
+	_jaw = 0.8
+	if not is_instance_valid(victim):
+		return
+	if victim is Car:
+		(victim as Car).throw(forward() * 6.0 + Vector3.UP * 2.0, self)
+	else:
+		victim.drop(forward() * 3.0 + Vector3.UP * 3.0)
+	if rescued:
+		Comic.sfx(get_tree(), _mouth() + Vector3.UP * 4.0, "LET GO!", Color(1.0, 0.85, 0.2), 170)
+		caption.emit("Saved! It dropped them!")
+		if victim is Civilian:
+			Game.bump("rescued")
+			Game.add_xp(30)
+		_begin("roar")
+
+
 func _show_beam(from: Vector3, to: Vector3) -> void:
 	_beam.visible = true
 	var len := from.distance_to(to)
@@ -344,6 +546,10 @@ func bone_pos(bone: String) -> Vector3:
 
 func on_hurt(damage: float) -> void:
 	_hurt_total += damage
+	if state == "snatch" and _held and bone_pos("head").distance_to(last_hit) < 8.0:
+		_rescue += damage
+		if randf() < 0.3:
+			Comic.sfx(get_tree(), last_hit + Vector3.UP * 2.0, "LET THEM GO!", Color(1, 1, 1), 100)
 	# Every hit rocks it a little; big ones snap it back. Enough damage and it roars back.
 	_flinch = clampf(_flinch + damage / 120.0, 0.0, 1.0)
 	var local := global_transform.basis.inverse() * (last_hit - global_position)
@@ -354,6 +560,8 @@ func on_hurt(damage: float) -> void:
 
 
 func on_death() -> void:
+	if _held:
+		_let_go(false)
 	_set_state("dying")
 	_roar_fx()
 
@@ -509,6 +717,7 @@ func _aim_head(target: Vector3, delta: float) -> void:
 	var yaw := clampf(atan2(local.x, local.z), -0.9, 0.9)
 	_head_yaw = lerpf(_head_yaw, yaw if state != "dying" else 0.0, 2.0 * delta)
 	if state == "walk" or state == "breath":
+		_head_shake = 0.0
 		var horiz := Vector2(local.x, local.z).length()
 		var pitch := clampf(atan2(-local.y, maxf(horiz, 1.0)) * 0.8, -0.3, 0.7)
 		_head_pitch = lerpf(_head_pitch, pitch, 1.5 * delta)
@@ -534,7 +743,7 @@ func _pose_upper(delta: float) -> void:
 	pose("chest", [[X, -_spread * 0.1 - fl * 0.1], [Y, _head_yaw * 0.2]])
 	pose("neck1", [[X, _head_pitch * 0.35 - fl * 0.15], [Y, _head_yaw * 0.3]])
 	pose("neck2", [[X, _head_pitch * 0.35 - fl * 0.15], [Y, _head_yaw * 0.3 - fl * 0.2 * _flinch_dir]])
-	pose("head", [[X, _head_pitch * 0.3 - fl * 0.2], [Y, _head_yaw * 0.25]])
+	pose("head", [[X, _head_pitch * 0.3 - fl * 0.2], [Y, _head_yaw * 0.25 + _head_shake]])
 	pose("jaw_hinge", [[X, (_jaw + fl * 0.4) * 0.7]])
 	pose("jaw", [[X, _jaw * 0.3]])
 	_tail_springs(delta)

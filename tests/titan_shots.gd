@@ -88,6 +88,44 @@ func _run() -> void:
 	_frame(-1.0, 90.0, 35.0, 12.0)
 	await _shot("07_swipe")
 	await _wait(80)
+	# Car toss.
+	var car: Car = null
+	for c in main.district.cars:
+		if is_instance_valid(c) and not c.is_wreck:
+			car = c
+			break
+	car.global_position = titan.global_position + titan.forward() * 14.0 + Vector3(0, 0.2, 0)
+	hero.global_position = titan.global_position + titan.forward() * 55.0 + titan.forward().cross(Vector3.UP) * 10.0 + Vector3.UP
+	titan._prey = car
+	titan._begin("grab_car")
+	await _wait(55)
+	_frame(1.0, 75.0, 10.0, 14.0)
+	await _shot("07b_lunge")
+	await _wait(50)
+	await _shot("07c_car_in_jaws")
+	await _wait(42)
+	await _shot("07d_car_thrown")
+	await _wait(45)
+	await _shot("07e_car_boom")
+	# Snatch, then a rescue.
+	var civ := Civilian.new()
+	main.district.add_child(civ)
+	civ.global_position = titan.global_position + titan.forward() * 13.0 + Vector3(0, 0.3, 0)
+	civ.setup(main.district.rng)
+	titan._prey = civ
+	titan._begin("snatch")
+	await _wait(95)
+	_frame(1.0, 70.0, 14.0, 24.0)
+	await _shot("07f_snatched")
+	for k in 3:
+		titan.take_hit({"damage": 60.0, "point": titan.bone_pos("head")})
+	await _wait(20)
+	await _shot("07g_dropped")
+	await _wait(150)
+	cam.global_position = civ.global_position + Vector3(6, 3, 6)
+	cam.look_at(civ.global_position + Vector3.UP, Vector3.UP)
+	await _shot("07h_saved")
+	await _wait(60)
 	# Breath beam.
 	hero.global_position = titan.global_position + titan.forward() * 60.0 + titan.forward().cross(Vector3.UP) * 15.0 + Vector3.UP
 	titan._begin("breath")

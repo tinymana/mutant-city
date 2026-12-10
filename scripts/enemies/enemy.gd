@@ -38,6 +38,7 @@ var avatar: Avatar
 var _flash := 0.0
 var _swing_t := 0.0
 var tumbling := false
+var held := false
 var _tumble_t := 0.0
 var _last_kb := Vector3.ZERO
 var _swing_dir := Vector3.ZERO
@@ -85,6 +86,8 @@ func _physics_process(delta: float) -> void:
 		return
 	_tick_status(delta)
 	if dead:
+		return
+	if held:
 		return
 	if tumbling:
 		_tumble_step(delta)
@@ -474,6 +477,23 @@ func _build_model() -> void:
 			label.pixel_size = 0.01
 			label.position.y = 2.25
 			avatar.add_child(label)
+
+
+## Snatched by a titan (it isn't picky).
+func grab() -> void:
+	held = true
+	velocity = Vector3.ZERO
+	avatar.play("fall", 0.1)
+
+
+func drop(vel: Vector3) -> void:
+	held = false
+	_tumble(vel)
+
+
+func eaten() -> void:
+	avatar.visible = false
+	_die(false)
 
 
 ## Knocked flying by a big hit; gets back up where the body lands.

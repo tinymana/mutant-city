@@ -13,6 +13,10 @@ var cleared := false
 var _body: Node3D
 var _fire: CPUParticles3D
 var _taxi := false
+## Thrown by a titan: explodes on the first thing it hits.
+var thrown := false
+var _thrower: Node3D
+var _flight := 0.0
 
 
 func setup(rng: RandomNumberGenerator) -> void:
@@ -39,6 +43,55 @@ func setup(rng: RandomNumberGenerator) -> void:
 		Comic.box(_body, Vector3(0.7, 0.3, 0.4), Color(1, 1, 1), Vector3(0, 1.9, -0.2))
 	for w in [Vector3(-0.95, 0.38, 1.35), Vector3(0.95, 0.38, 1.35), Vector3(-0.95, 0.38, -1.35), Vector3(0.95, 0.38, -1.35)]:
 		Comic.box(_body, Vector3(0.35, 0.76, 0.76), Comic.INK.lightened(0.1), w)
+
+
+## A titan picks the car up in its jaws: it stops being physical until thrown.
+func hold() -> void:
+	freeze = true
+	freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+	collision_layer = 0
+
+
+## Flung at `vel` (m/s). Blows up on impact, hurting heroes and smashing buildings.
+func throw(vel: Vector3, thrower: Node3D) -> void:
+	thrown = true
+	_thrower = thrower
+	_flight = 0.0
+	collision_layer = Combat.PROPS
+	freeze = false
+	linear_velocity = vel
+	angular_velocity = Vector3(randf_range(-3, 3), randf_range(-2, 2), randf_range(-3, 3))
+	contact_monitor = true
+	max_contacts_reported = 4
+	if not body_entered.is_connected(_on_impact):
+		body_entered.connect(_on_impact)
+
+
+func _physics_process(delta: float) -> void:
+	if not thrown:
+		return
+	_flight += delta
+	var hero := get_tree().get_first_node_in_group("heroes") as Node3D
+	if (hero and hero.global_position.distance_to(global_position) < 2.8) or _flight > 4.0:
+		_explode()
+
+
+func _on_impact(_body: Node) -> void:
+	if thrown and _flight > 0.15:
+		_explode()
+
+
+func _explode() -> void:
+	if not thrown:
+		return
+	thrown = false
+	var p := global_position
+	Comic.sfx(get_tree(), p + Vector3.UP * 3.0, ["KA-BOOOM!", "KRA-KOOM!", "BLAM!"].pick_random(), Color(1.0, 0.45, 0.1), 170)
+	Comic.ring(get_tree(), p, 8.0, Color(1.0, 0.5, 0.2), 0.4)
+	Comic.burst(get_tree(), p, Color(1.0, 0.55, 0.15), 40, 12.0, 0.9, 0.9)
+	Combat.hit_sphere(_thrower if is_instance_valid(_thrower) else self, p, 7.5, {"damage": 38.0, "source": _thrower, "building": 3.0, "push": 18.0, "pop": 7.0}, Combat.ENEMY_TARGETS)
+	if not is_wreck:
+		_wreck()
 
 
 func take_hit(info: Dictionary) -> void:
