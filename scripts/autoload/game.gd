@@ -14,10 +14,10 @@ const POWER_SETS := {
 }
 
 const MOVEMENTS := {
-	"flight": {"name": "Flight", "hint": "F to take off. Space rises, C sinks."},
-	"super_leap": {"name": "Super leap", "hint": "Huge jumps. Hold Space while falling to glide."},
-	"super_speed": {"name": "Super speed", "hint": "Hold Shift to run the avenues at speed."},
-	"teleport": {"name": "Teleport", "hint": "F to blink in the direction you move."},
+	"flight": {"name": "Flight", "hint": "F to take off; fly where you look. Shift is the afterburner."},
+	"super_leap": {"name": "Super leap", "hint": "Giant jumps, a triple jump and a ground pound. F leaps forward."},
+	"super_speed": {"name": "Super speed", "hint": "Hold Shift to blaze along, even straight up walls."},
+	"teleport": {"name": "Teleport", "hint": "Hold F to aim, release to blink (rooftops too)."},
 	"none": {"name": "None yet", "hint": "Earn a travel power at level 2."},
 }
 
@@ -203,7 +203,8 @@ func _setup_input() -> void:
 	_keys("move_right", [KEY_D, KEY_RIGHT])
 	_keys("jump", [KEY_SPACE])
 	_keys("sprint", [KEY_SHIFT])
-	_keys("descend", [KEY_C, KEY_CTRL])
+	_keys("descend", [KEY_C])
+	_keys("dodge", [KEY_CTRL, KEY_V])
 	_keys("movement_power", [KEY_F])
 	_keys("power_area", [KEY_Q])
 	_keys("interact", [KEY_E])
@@ -224,7 +225,8 @@ func _setup_input() -> void:
 	_button("power_area", JOY_BUTTON_RIGHT_SHOULDER)
 	_button("movement_power", JOY_BUTTON_LEFT_SHOULDER)
 	_button("sprint", JOY_BUTTON_LEFT_STICK)
-	_button("descend", JOY_BUTTON_B)
+	_button("descend", JOY_BUTTON_RIGHT_STICK)
+	_button("dodge", JOY_BUTTON_B)
 	_button("pause", JOY_BUTTON_START)
 	_button("radio", JOY_BUTTON_Y)
 

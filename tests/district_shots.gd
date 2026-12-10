@@ -32,7 +32,8 @@ func _run() -> void:
 	if OS.get_environment("MAP_ONLY") != "":
 		get_tree().quit()
 		return
-	for id in Island.ORDER:
+	var ids: Array = Island.ORDER if OS.get_environment("ONLY") == "" else OS.get_environment("ONLY").split(",")
+	for id in ids:
 		game.district_style = id
 		game.mode = "street"
 		var main: Node = load("res://scenes/main.tscn").instantiate()
@@ -43,8 +44,8 @@ func _run() -> void:
 		var cam := Camera3D.new()
 		cam.far = 1500
 		main.add_child(cam)
-		cam.position = Vector3(-150, 95, 120)
-		cam.look_at(Vector3(10, 0, 0))
+		cam.position = Vector3(-190, 120, 170)
+		cam.look_at(Vector3(10, 40, 0))
 		cam.current = true
 		await get_tree().create_timer(0.2).timeout
 		await _shot("%s_aerial" % id)

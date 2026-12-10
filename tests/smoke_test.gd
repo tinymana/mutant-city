@@ -75,7 +75,11 @@ func _run() -> void:
 		var e := Enemy.new()
 		e.setup("brute", hero, district, 3.0)
 		main.add_child(e)
-		e.global_position = hero.global_position + hero.forward_flat() * 4.0 + Vector3.UP * 0.3
+		# Stand the target in the crosshair so aimed powers can't miss it.
+		var cam_fwd := -hero.camera.global_transform.basis.z
+		cam_fwd.y = 0.0
+		var spot := hero.camera.global_position + cam_fwd.normalized() * 9.0
+		e.global_position = Vector3(spot.x, hero.global_position.y + 0.3, spot.z)
 		await _frames(5)
 		var before := e.hp
 		for slot in 3:
@@ -88,6 +92,23 @@ func _run() -> void:
 
 	# Patrol: no waves. The district starts calm and events erupt now and then.
 	check(director.stage == "patrol", "the district starts on patrol (%s)" % director.stage)
+	check(director.crews.size() >= 3, "Red Hand crews hang around the district (%d)" % director.crews.size())
+	var crew: Array = director.crews[0]
+	check(not crew[0].aggro, "a crew waits on its corner")
+	if hero.tumbling:
+		hero._stand_up()
+	hero.downed = false
+	hero.global_position = (crew[0] as Node3D).global_position + Vector3(6, 0.5, 0)
+	await _frames(20)
+	var all_in := true
+	for m in crew:
+		if is_instance_valid(m) and not m.aggro:
+			all_in = false
+	check(all_in, "walk up to a crew and the whole crew piles in")
+	for m in crew:
+		if is_instance_valid(m):
+			m.take_hit({"damage": 99999.0})
+	hero.global_position = district.hero_spawn
 	director.threat = 0.0
 	var only_small := true
 	for k in 20:

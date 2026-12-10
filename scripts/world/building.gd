@@ -23,10 +23,59 @@ var _roof: Node3D
 ## Curtain-wall glass tower (Financial Spire, Midtown).
 var glass := false
 var _style: Dictionary = {}
+## Height of one section. Ordinary buildings: one storey per section. Skyscrapers stack
+## several storeys per section, so a 50-storey tower stays a manageable number of pieces.
+var floor_h := FLOOR_H
+var stories := 1
+## The top section's footprint (skyscrapers step in as they rise); the roof sits on it.
+var top_size := Vector2(12, 12)
+var tower := false
+
+
+## A skyscraper: `sections` stacked sections of `per` storeys each, stepping in at about
+## 60% and 82% of its height (wedding-cake setbacks), crowned with a spire.
+func build_tower(size: Vector2, sections: int, per: int, color: Color, window_color: Color, rng: RandomNumberGenerator, front: Vector3, style: Dictionary = {}) -> void:
+	tower = true
+	stories = per
+	floor_h = FLOOR_H * per
+	footprint = size
+	base_color = color
+	front_dir = front
+	_style = style
+	glass = rng.randf() < float(style.get("glass", 0.0)) + 0.35
+	var lit_pattern := rng.randf()
+	var cur := size
+	for i in sections:
+		var t := float(i) / sections
+		if t >= 0.82:
+			cur = size * 0.56
+		elif t >= 0.6:
+			cur = size * 0.78
+		var f := FloorChunk.new()
+		var s := Vector3(cur.x, floor_h, cur.y)
+		add_child(f)
+		f.position = Vector3(0, floor_h * (i + 0.5), 0)
+		_rest_y.append(f.position.y)
+		var shade := color.darkened(0.05) if i % 2 == 1 else color
+		f.setup(self, i, s, shade, 110.0 * per * (1.4 if i == 0 else 1.0))
+		_add_detail(f, i, s, window_color, rng, 0.0, lit_pattern, per)
+		if i == 0:
+			var shop := Storefront.new()
+			f.add_child(shop)
+			shop.position = Vector3(0, -floor_h * 0.5 + FLOOR_H * 0.5, front.z * s.z * 0.5)
+			shop.rotation.y = 0.0 if front.z > 0.0 else PI
+			shop.build(s.x, FLOOR_H, color, rng)
+		floors.append(f)
+	top_size = cur
+	_build_roof(rng)
+	_build_rubble()
+	if rng.randf() < float(style.get("billboards", 0.0)):
+		_wall_screen(rng)
 
 
 func build(size: Vector2, floor_count: int, color: Color, window_color: Color, rng: RandomNumberGenerator, front: Vector3, style: Dictionary = {}) -> void:
 	footprint = size
+	top_size = size
 	base_color = color
 	front_dir = front
 	_style = style
@@ -39,7 +88,7 @@ func build(size: Vector2, floor_count: int, color: Color, window_color: Color, r
 		var f := FloorChunk.new()
 		var s := Vector3(size.x, FLOOR_H, size.y)
 		add_child(f)
-		f.position = Vector3(0, FLOOR_H * (i + 0.5), 0)
+		f.position = Vector3(0, floor_h * (i + 0.5), 0)
 		_rest_y.append(f.position.y)
 		var shade := color.darkened(0.06) if i % 2 == 1 else color
 		f.setup(self, i, s, shade, 140.0 if i == 0 else 110.0)
@@ -59,10 +108,10 @@ func build(size: Vector2, floor_count: int, color: Color, window_color: Color, r
 
 ## All of one floor's small parts in a single mesh: windows, mullions, the ledge at the floor
 ## line, and fire escape landings. They fall with the floor and return when it is rebuilt.
-func _add_detail(f: FloorChunk, i: int, s: Vector3, window_color: Color, rng: RandomNumberGenerator, fe_side: float, lit_pattern: float) -> void:
+func _add_detail(f: FloorChunk, i: int, s: Vector3, window_color: Color, rng: RandomNumberGenerator, fe_side: float, lit_pattern: float, rows := 1) -> void:
 	var pieces: Array = []
-	var h := s.y * (0.78 if glass else 0.44)
-	var y := 0.05 if glass else 0.15
+	var story := s.y / rows
+	var h := story * (0.78 if glass else 0.44)
 	var dark := window_color.darkened(0.6) if not glass else window_color.darkened(0.35)
 	var mull := Comic.INK.lightened(0.18)
 	var faces := [
@@ -78,19 +127,36 @@ func _add_detail(f: FloorChunk, i: int, s: Vector3, window_color: Color, rng: Ra
 		var length: float = face["len"]
 		var count := maxi(2, int(length / (3.6 if glass else 2.7)))
 		var along := Vector3(absf(n.z), 0, absf(n.x))
-		for k in count:
-			var t := -length * 0.42 + length * 0.84 * (k + 0.5) / count
-			var lit := fmod(lit_pattern * 37.0 + k * 1.7 + i * 2.3, 1.0) < (0.7 if glass else 0.55)
-			var win := window_color if lit else dark
-			var gap := 0.12 if glass else 0.32
-			var wsize := along * (length * 0.84 / count - gap) + Vector3(0, h, 0) + n.abs() * 0.08
-			pieces.append({"size": wsize, "pos": n * (float(face["off"]) + 0.03) + along * t + Vector3(0, y, 0), "color": win, "glow": (0.25 if glass else 0.35) if lit else 0.0})
-			if not glass:
-				# Sill under each window.
-				pieces.append({"size": along * (length * 0.84 / count - 0.1) + Vector3(0, 0.12, 0) + n.abs() * 0.22, "pos": n * (float(face["off"]) + 0.1) + along * t + Vector3(0, y - h * 0.5 - 0.06, 0), "color": base_color.lightened(0.2)})
-		for k in range(count + 1):
-			var t := -length * 0.42 + length * 0.84 * float(k) / count
-			pieces.append({"size": along * (0.1 if glass else 0.24) + Vector3(0, h + 0.1, 0) + n.abs() * 0.12, "pos": n * (float(face["off"]) + 0.06) + along * t + Vector3(0, y, 0), "color": mull if not glass else base_color.darkened(0.35)})
+		for r in rows:
+			var skip_lobby := i == 0 and r == 0 and rows > 1 and n.is_equal_approx(front_dir)
+			if skip_lobby:
+				continue
+			var y := -s.y * 0.5 + story * (r + 0.5) + (0.05 if glass else 0.15)
+			_window_row(pieces, n, along, length, float(face["off"]), count, h, y, window_color, dark, mull, lit_pattern, i * rows + r)
+	if rows > 1:
+		# Storey lines on tall sections.
+		for r in range(1, rows):
+			pieces.append({"size": Vector3(s.x + 0.2, 0.18, s.z + 0.2), "pos": Vector3(0, -s.y * 0.5 + story * r, 0), "color": base_color.darkened(0.22)})
+	_finish_detail(f, pieces, s, fe_side, i)
+
+
+func _window_row(pieces: Array, n: Vector3, along: Vector3, length: float, off: float, count: int, h: float, y: float, window_color: Color, dark: Color, mull: Color, lit_pattern: float, level: int) -> void:
+	for k in count:
+		var t := -length * 0.42 + length * 0.84 * (k + 0.5) / count
+		var lit := fmod(lit_pattern * 37.0 + k * 1.7 + level * 2.3, 1.0) < (0.7 if glass else 0.55)
+		var win := window_color if lit else dark
+		var gap := 0.12 if glass else 0.32
+		var wsize := along * (length * 0.84 / count - gap) + Vector3(0, h, 0) + n.abs() * 0.08
+		pieces.append({"size": wsize, "pos": n * (off + 0.03) + along * t + Vector3(0, y, 0), "color": win, "glow": (0.25 if glass else 0.35) if lit else 0.0})
+		if not glass:
+			# Sill under each window.
+			pieces.append({"size": along * (length * 0.84 / count - 0.1) + Vector3(0, 0.12, 0) + n.abs() * 0.22, "pos": n * (off + 0.1) + along * t + Vector3(0, y - h * 0.5 - 0.06, 0), "color": base_color.lightened(0.2)})
+	for k in range(count + 1):
+		var t := -length * 0.42 + length * 0.84 * float(k) / count
+		pieces.append({"size": along * (0.1 if glass else 0.24) + Vector3(0, h + 0.1, 0) + n.abs() * 0.12, "pos": n * (off + 0.06) + along * t + Vector3(0, y, 0), "color": mull if not glass else base_color.darkened(0.35)})
+
+
+func _finish_detail(f: FloorChunk, pieces: Array, s: Vector3, fe_side: float, i: int) -> void:
 	# The ledge along the floor line gives every storey an inked edge.
 	pieces.append({"size": Vector3(s.x + 0.36, 0.24, s.z + 0.36), "pos": Vector3(0, -s.y * 0.5 + 0.12, 0), "color": base_color.darkened(0.32)})
 	if fe_side != 0.0 and i >= 1:
@@ -107,33 +173,35 @@ func _add_detail(f: FloorChunk, i: int, s: Vector3, window_color: Color, rng: Ra
 func _build_roof(rng: RandomNumberGenerator) -> void:
 	_roof = Node3D.new()
 	add_child(_roof)
-	_roof.position.y = FLOOR_H * floors.size()
+	_roof.position.y = floor_h * floors.size()
 	var pieces: Array = []
 	var trim := base_color.darkened(0.3)
 	# Parapet walls and a cornice.
-	pieces.append({"size": Vector3(footprint.x + 0.6, 0.35, footprint.y + 0.6), "pos": Vector3(0, 0.17, 0), "color": trim.darkened(0.15)})
-	pieces.append({"size": Vector3(footprint.x + 0.3, 0.9, 0.3), "pos": Vector3(0, 0.75, footprint.y * 0.5), "color": trim})
-	pieces.append({"size": Vector3(footprint.x + 0.3, 0.9, 0.3), "pos": Vector3(0, 0.75, -footprint.y * 0.5), "color": trim})
-	pieces.append({"size": Vector3(0.3, 0.9, footprint.y), "pos": Vector3(footprint.x * 0.5, 0.75, 0), "color": trim})
-	pieces.append({"size": Vector3(0.3, 0.9, footprint.y), "pos": Vector3(-footprint.x * 0.5, 0.75, 0), "color": trim})
+	pieces.append({"size": Vector3(top_size.x + 0.6, 0.35, top_size.y + 0.6), "pos": Vector3(0, 0.17, 0), "color": trim.darkened(0.15)})
+	pieces.append({"size": Vector3(top_size.x + 0.3, 0.9, 0.3), "pos": Vector3(0, 0.75, top_size.y * 0.5), "color": trim})
+	pieces.append({"size": Vector3(top_size.x + 0.3, 0.9, 0.3), "pos": Vector3(0, 0.75, -top_size.y * 0.5), "color": trim})
+	pieces.append({"size": Vector3(0.3, 0.9, top_size.y), "pos": Vector3(top_size.x * 0.5, 0.75, 0), "color": trim})
+	pieces.append({"size": Vector3(0.3, 0.9, top_size.y), "pos": Vector3(-top_size.x * 0.5, 0.75, 0), "color": trim})
 	# AC units, vents and a stair hut.
 	for k in rng.randi_range(1, 3):
-		var p := Vector3(rng.randf_range(-footprint.x * 0.3, footprint.x * 0.3), 0.75, rng.randf_range(-footprint.y * 0.3, footprint.y * 0.3))
+		var p := Vector3(rng.randf_range(-top_size.x * 0.3, top_size.x * 0.3), 0.75, rng.randf_range(-top_size.y * 0.3, top_size.y * 0.3))
 		pieces.append({"size": Vector3(1.6, 1.0, 1.2), "pos": p, "color": Color(0.72, 0.72, 0.76)})
 		pieces.append({"size": Vector3(1.0, 0.08, 0.8), "pos": p + Vector3(0, 0.52, 0), "color": Color(0.3, 0.3, 0.34)})
 	for k in rng.randi_range(1, 3):
-		var p := Vector3(rng.randf_range(-footprint.x * 0.4, footprint.x * 0.4), 0.9, rng.randf_range(-footprint.y * 0.4, footprint.y * 0.4))
+		var p := Vector3(rng.randf_range(-top_size.x * 0.4, top_size.x * 0.4), 0.9, rng.randf_range(-top_size.y * 0.4, top_size.y * 0.4))
 		pieces.append({"size": Vector3(0.3, 1.2, 0.3), "pos": p, "color": Color(0.5, 0.5, 0.55)})
 	if rng.randf() < 0.5:
-		pieces.append({"size": Vector3(3.0, 2.6, 2.6), "pos": Vector3(-footprint.x * 0.22, 1.6, footprint.y * 0.18), "color": trim.lightened(0.1)})
-	if glass and floors.size() >= 13:
-		# A stepped crown and an antenna mast on the tallest glass towers.
-		pieces.append({"size": Vector3(footprint.x * 0.6, 3.0, footprint.y * 0.6), "pos": Vector3(0, 1.8, 0), "color": base_color.lightened(0.1)})
-		pieces.append({"size": Vector3(footprint.x * 0.3, 2.4, footprint.y * 0.3), "pos": Vector3(0, 4.5, 0), "color": base_color.lightened(0.2)})
-		pieces.append({"size": Vector3(0.3, 9.0, 0.3), "pos": Vector3(0, 10.0, 0), "color": Color(0.75, 0.75, 0.8)})
-		pieces.append({"size": Vector3(0.6, 0.6, 0.6), "pos": Vector3(0, 14.6, 0), "color": Color(1.0, 0.2, 0.15), "glow": 1.0})
+		pieces.append({"size": Vector3(3.0, 2.6, 2.6), "pos": Vector3(-top_size.x * 0.22, 1.6, top_size.y * 0.18), "color": trim.lightened(0.1)})
+	var crowned := tower or (glass and floors.size() >= 13)
+	if crowned:
+		# A stepped crown and an antenna mast on the tallest towers.
+		var k := 2.5 if tower else 1.0
+		pieces.append({"size": Vector3(top_size.x * 0.62, 3.0 * k, top_size.y * 0.62), "pos": Vector3(0, 1.5 * k + 0.3, 0), "color": base_color.lightened(0.1)})
+		pieces.append({"size": Vector3(top_size.x * 0.32, 2.4 * k, top_size.y * 0.32), "pos": Vector3(0, 4.2 * k, 0), "color": base_color.lightened(0.2)})
+		pieces.append({"size": Vector3(0.3 * k, 9.0 * k, 0.3 * k), "pos": Vector3(0, 5.4 * k + 4.5 * k, 0), "color": Color(0.75, 0.75, 0.8)})
+		pieces.append({"size": Vector3(0.6 * k, 0.6 * k, 0.6 * k), "pos": Vector3(0, 5.4 * k + 9.2 * k, 0), "color": Color(1.0, 0.2, 0.15), "glow": 1.0})
 	Comic.merged(_roof, pieces)
-	if glass and floors.size() >= 13:
+	if crowned:
 		return
 	if rng.randf() < float(_style.get("water_towers", 0.5)):
 		_water_tower(rng)
@@ -144,7 +212,7 @@ func _build_roof(rng: RandomNumberGenerator) -> void:
 func _water_tower(rng: RandomNumberGenerator) -> void:
 	var tower := Node3D.new()
 	_roof.add_child(tower)
-	tower.position = Vector3(rng.randf_range(-footprint.x * 0.2, footprint.x * 0.2), 0.35, rng.randf_range(-footprint.y * 0.2, footprint.y * 0.2))
+	tower.position = Vector3(rng.randf_range(-top_size.x * 0.2, top_size.x * 0.2), 0.35, rng.randf_range(-top_size.y * 0.2, top_size.y * 0.2))
 	var legs: Array = []
 	for leg in [Vector3(-0.8, 1.0, -0.8), Vector3(0.8, 1.0, -0.8), Vector3(-0.8, 1.0, 0.8), Vector3(0.8, 1.0, 0.8)]:
 		legs.append({"size": Vector3(0.18, 2.0, 0.18), "pos": leg, "color": Color(0.25, 0.2, 0.25)})
@@ -184,9 +252,9 @@ func _wall_screen(rng: RandomNumberGenerator) -> void:
 	var f := floors[fi]
 	var holder := Node3D.new()
 	f.add_child(holder)
-	holder.position = Vector3(0, -FLOOR_H * 0.5, front_dir.z * (footprint.y * 0.5 + 0.35))
+	holder.position = Vector3(0, -floor_h * 0.5 + FLOOR_H * 0.8, front_dir.z * (f.size.z * 0.5 + 0.35))
 	holder.rotation.y = 0.0 if front_dir.z > 0.0 else PI
-	var w := footprint.x * 0.8
+	var w := f.size.x * 0.8
 	Comic.merged(holder, [
 		{"size": Vector3(w + 0.4, FLOOR_H * 1.6 + 0.4, 0.3), "pos": Vector3(0, 0, -0.1), "color": Comic.INK},
 		{"size": Vector3(w, FLOOR_H * 1.6, 0.2), "pos": Vector3(0, 0, 0.05), "color": ad[1], "glow": 0.8},
@@ -213,7 +281,7 @@ func _billboard(rng: RandomNumberGenerator) -> void:
 	_roof.add_child(board)
 	board.position = Vector3(0, 0.35, 0)
 	board.rotation.y = 0.0 if front_dir.z > 0.0 else PI
-	var w := minf(footprint.x * 0.8, 9.0)
+	var w := minf(top_size.x * 0.8, 9.0)
 	Comic.merged(board, [
 		{"size": Vector3(0.2, 3.0, 0.2), "pos": Vector3(-w * 0.35, 1.5, 0), "color": Color(0.25, 0.25, 0.3)},
 		{"size": Vector3(0.2, 3.0, 0.2), "pos": Vector3(w * 0.35, 1.5, 0), "color": Color(0.25, 0.25, 0.3)},
@@ -328,7 +396,7 @@ func _cascade(gen: int) -> void:
 		for c in f.get_children():
 			if c is CollisionShape3D:
 				(c as CollisionShape3D).set_deferred("disabled", true)
-		var dust := f.global_position + Vector3.UP * FLOOR_H * 0.5
+		var dust := f.global_position + Vector3.UP * floor_h * 0.5
 		Comic.burst(get_tree(), dust, base_color.darkened(0.3), 18, 7.0, 0.7, 0.9)
 		Comic.burst(get_tree(), dust, Color(0.55, 0.5, 0.6), 12, 4.0, 1.1, 1.2)
 		if randf() < 0.45:
@@ -346,7 +414,7 @@ func _cascade(gen: int) -> void:
 		var tilt := Vector3(randf_range(-0.025, 0.025), 0.0, randf_range(-0.025, 0.025))
 		for n in above:
 			var st := n.create_tween()
-			st.tween_property(n, "position:y", n.position.y - FLOOR_H, COLLAPSE_STEP * 0.85).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+			st.tween_property(n, "position:y", n.position.y - floor_h, COLLAPSE_STEP * 0.85).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
 			st.parallel().tween_property(n, "rotation", n.rotation + tilt, COLLAPSE_STEP * 0.85)
 		shown_rubble += 1
 		_rubble_shown = mini(shown_rubble, _rubble_amount)
@@ -374,7 +442,7 @@ func _settle() -> void:
 			f.rotation = Vector3.ZERO
 	if _top_gone():
 		_roof.visible = false
-	_roof.position.y = FLOOR_H * floors.size()
+	_roof.position.y = floor_h * floors.size()
 	_roof.rotation = Vector3.ZERO
 	_rubble_shown = _rubble_amount
 
@@ -421,7 +489,7 @@ func repair_step() -> String:
 			_update_rubble()
 			if intact_floors() == floors.size():
 				_roof.visible = true
-				_roof.position.y = FLOOR_H * floors.size()
+				_roof.position.y = floor_h * floors.size()
 			Comic.burst(get_tree(), f.global_position, Color(1.0, 0.85, 0.2), 16, 5.0, 0.4, 0.6)
 			changed.emit()
 			return "rebuilt"

@@ -18,6 +18,8 @@ const OUTLINE := [
 ##   fire_escapes, billboards, water_towers: 0..1 odds; trees: odds a lot is a garden
 ##   street_trees: trees along the sidewalks; lanterns: strings of lanterns over the streets
 ##   harbor: water along the south edge; outfits: the resident mix (Avatar.OUTFITS keys)
+##   skyscrapers: how many whole blocks hold a tower; tower_stories: their height range;
+##   skyline: how tall the distant city is
 const DISTRICTS := {
 	"financial": {
 		"name": "Financial Spire",
@@ -28,7 +30,7 @@ const DISTRICTS := {
 		"facades": [Color(0.45, 0.55, 0.65), Color(0.6, 0.66, 0.72), Color(0.35, 0.4, 0.5), Color(0.78, 0.76, 0.7)],
 		"windows": [Color(0.55, 0.85, 1.0), Color(0.75, 0.92, 1.0), Color(1.0, 0.9, 0.6)],
 		"glass": 0.65, "fire_escapes": 0.0, "billboards": 0.1, "water_towers": 0.05, "trees": 0.03,
-		"street_trees": 0.15, "lanterns": false, "harbor": true,
+		"street_trees": 0.15, "lanterns": false, "skyscrapers": Vector2i(4, 5), "tower_stories": Vector2i(36, 57), "skyline": 1.6, "harbor": true,
 		"outfits": ["business", "business", "business", "casual", "courier", "jeans_tee"],
 	},
 	"docks": {
@@ -40,7 +42,7 @@ const DISTRICTS := {
 		"facades": [Color(0.72, 0.36, 0.28), Color(0.82, 0.62, 0.45), Color(0.55, 0.52, 0.62), Color(0.42, 0.5, 0.62), Color(0.86, 0.78, 0.62), Color(0.62, 0.32, 0.38), Color(0.36, 0.42, 0.5), Color(0.7, 0.55, 0.38)],
 		"windows": [Color(1.0, 0.86, 0.45), Color(1.0, 0.86, 0.45), Color(0.6, 0.85, 1.0)],
 		"glass": 0.0, "fire_escapes": 0.6, "billboards": 0.45, "water_towers": 0.5, "trees": 0.08,
-		"street_trees": 0.0, "lanterns": false, "harbor": true,
+		"street_trees": 0.0, "lanterns": false, "skyscrapers": Vector2i(0, 1), "tower_stories": Vector2i(21, 30), "skyline": 1.0, "harbor": true,
 		"outfits": ["worker", "worker", "casual", "jeans_tee", "hoodie", "courier", "elder"],
 	},
 	"oldquarter": {
@@ -52,7 +54,7 @@ const DISTRICTS := {
 		"facades": [Color(0.66, 0.3, 0.24), Color(0.78, 0.5, 0.36), Color(0.58, 0.24, 0.22), Color(0.85, 0.72, 0.55), Color(0.5, 0.36, 0.3)],
 		"windows": [Color(1.0, 0.75, 0.4), Color(1.0, 0.6, 0.35), Color(1.0, 0.86, 0.5)],
 		"glass": 0.0, "fire_escapes": 0.85, "billboards": 0.2, "water_towers": 0.35, "trees": 0.0,
-		"street_trees": 0.0, "lanterns": true, "harbor": false,
+		"street_trees": 0.0, "lanterns": true, "skyscrapers": Vector2i(0, 0), "tower_stories": Vector2i(18, 24), "skyline": 0.9, "harbor": false,
 		"outfits": ["casual", "elder", "elder", "jeans_tee", "worker", "dress", "hoodie"],
 	},
 	"midtown": {
@@ -64,7 +66,7 @@ const DISTRICTS := {
 		"facades": [Color(0.32, 0.3, 0.42), Color(0.45, 0.4, 0.55), Color(0.62, 0.58, 0.66), Color(0.28, 0.34, 0.45), Color(0.72, 0.62, 0.55)],
 		"windows": [Color(1.0, 0.45, 0.85), Color(0.4, 0.95, 1.0), Color(1.0, 0.9, 0.5), Color(0.75, 0.5, 1.0)],
 		"glass": 0.3, "fire_escapes": 0.15, "billboards": 0.9, "water_towers": 0.1, "trees": 0.0,
-		"street_trees": 0.0, "lanterns": false, "harbor": false,
+		"street_trees": 0.0, "lanterns": false, "skyscrapers": Vector2i(3, 4), "tower_stories": Vector2i(30, 51), "skyline": 1.5, "harbor": false,
 		"outfits": ["casual", "business", "courier", "athletic", "dress", "hoodie", "jeans_tee"],
 	},
 	"uptown": {
@@ -76,7 +78,7 @@ const DISTRICTS := {
 		"facades": [Color(0.55, 0.36, 0.28), Color(0.62, 0.42, 0.32), Color(0.48, 0.32, 0.26), Color(0.7, 0.55, 0.42), Color(0.82, 0.72, 0.6)],
 		"windows": [Color(1.0, 0.86, 0.55), Color(1.0, 0.8, 0.5)],
 		"glass": 0.0, "fire_escapes": 0.25, "billboards": 0.05, "water_towers": 0.2, "trees": 0.12,
-		"street_trees": 0.7, "lanterns": false, "harbor": false,
+		"street_trees": 0.7, "lanterns": false, "skyscrapers": Vector2i(0, 1), "tower_stories": Vector2i(18, 27), "skyline": 0.9, "harbor": false,
 		"outfits": ["casual", "elder", "athletic", "jeans_tee", "dress", "hoodie", "business"],
 	},
 }

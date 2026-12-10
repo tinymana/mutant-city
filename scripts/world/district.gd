@@ -32,6 +32,7 @@ var district_name := "The Docks"
 var style_id := "docks"
 var style: Dictionary = {}
 var plaza_index := 7
+var _tower_blocks: Array = []
 
 
 func generate(seed_value: int, district_style := "docks") -> void:
@@ -53,6 +54,15 @@ func generate(seed_value: int, district_style := "docks") -> void:
 		for z in street_z:
 			intersections.append(Vector3(x, 0, z))
 	plaza_index = rng.randi_range(1, COLS - 2) + COLS * rng.randi_range(0, 1)
+	# Whole blocks given over to skyscrapers.
+	_tower_blocks.clear()
+	var sk: Vector2i = style.get("skyscrapers", Vector2i(0, 0))
+	var want := rng.randi_range(sk.x, sk.y)
+	var picks: Array = range(COLS * ROWS)
+	picks.erase(plaza_index)
+	picks.shuffle()
+	for k in mini(want, picks.size()):
+		_tower_blocks.append(picks[k])
 	for j in ROWS:
 		for i in COLS:
 			var c := Vector3(-inner_w * 0.5 + BLOCK * 0.5 + i * (BLOCK + STREET), 0, -inner_d * 0.5 + BLOCK * 0.5 + j * (BLOCK + STREET))
@@ -111,6 +121,9 @@ func _block(c: Vector3, plaza: bool, index: int) -> void:
 	if plaza:
 		_plaza(c, index)
 		return
+	if index in _tower_blocks:
+		_skyscraper(c)
+		return
 	for sx in [-1.0, 1.0]:
 		for sz in [-1.0, 1.0]:
 			var lot := c + Vector3(sx * 8.5, 0.3, sz * 8.5)
@@ -136,6 +149,22 @@ func _block(c: Vector3, plaza: bool, index: int) -> void:
 		civ.position = c + Vector3(rng.randf_range(-BLOCK * 0.45, BLOCK * 0.45), 0.35, (BLOCK * 0.5 - 1.2) * (1 if rng.randf() < 0.5 else -1))
 		civ.setup(rng, false, style.get("outfits", []))
 		civilians.append(civ)
+
+
+## A whole-block tower: a lobby at street level, setbacks as it rises, a crown and a spire.
+func _skyscraper(c: Vector3) -> void:
+	var b := Building.new()
+	add_child(b)
+	b.position = c + Vector3(0, 0.3, 0)
+	var tr: Vector2i = style.get("tower_stories", Vector2i(30, 50))
+	var stories := rng.randi_range(tr.x, tr.y)
+	var per := 3
+	var size := Vector2(rng.randf_range(23.0, 27.0), rng.randf_range(23.0, 27.0))
+	var facades: Array = style.get("facades", FACADES)
+	var windows: Array = style.get("windows", [Color(1.0, 0.86, 0.45)])
+	var front := Vector3(0, 0, 1.0 if rng.randf() < 0.5 else -1.0)
+	b.build_tower(size, int(ceil(stories / float(per))), per, facades[rng.randi_range(0, facades.size() - 1)], windows[rng.randi_range(0, windows.size() - 1)], rng, front, style)
+	buildings.append(b)
 
 
 func _plaza(c: Vector3, index: int) -> void:
@@ -333,7 +362,7 @@ func _skyline() -> void:
 				p = Vector3(-half_size.x - rng.randf_range(30, 140), 0, rng.randf_range(-half_size.y - 100, half_size.y))
 			2:
 				p = Vector3(half_size.x + rng.randf_range(30, 140), 0, rng.randf_range(-half_size.y - 100, half_size.y))
-		var h := rng.randf_range(25, 95)
+		var h := rng.randf_range(25, 95) * float(style.get("skyline", 1.0)) * (2.2 if rng.randf() < 0.12 else 1.0)
 		var w := rng.randf_range(12, 26)
 		Comic.box(self, Vector3(w, h, w), colors[k % 3], p + Vector3(0, h * 0.5, 0), false)
 	# Without a harbor, the city carries on to the south too.
@@ -356,8 +385,8 @@ func _bounds() -> void:
 	add_child(walls)
 	var hx := half_size.x
 	var hz := half_size.y
-	for d in [[Vector3(0, 30, -hz - 1), Vector3(hx * 2 + 4, 60, 2)], [Vector3(0, 30, hz + 1), Vector3(hx * 2 + 4, 60, 2)],
-			[Vector3(-hx - 1, 30, 0), Vector3(2, 60, hz * 2 + 4)], [Vector3(hx + 1, 30, 0), Vector3(2, 60, hz * 2 + 4)]]:
+	for d in [[Vector3(0, 200, -hz - 1), Vector3(hx * 2 + 4, 400, 2)], [Vector3(0, 200, hz + 1), Vector3(hx * 2 + 4, 400, 2)],
+			[Vector3(-hx - 1, 200, 0), Vector3(2, 400, hz * 2 + 4)], [Vector3(hx + 1, 200, 0), Vector3(2, 400, hz * 2 + 4)]]:
 		var cs := CollisionShape3D.new()
 		var shape := BoxShape3D.new()
 		shape.size = d[1]

@@ -353,8 +353,7 @@ static func _library(file: String) -> AnimationLibrary:
 ## Mixamo walk and run cycles travel forward and then snap back each loop. The game moves
 ## the character itself, so looping clips have that drift taken out (the bob stays).
 static func _make_in_place(a: Animation) -> void:
-	if a.loop_mode == Animation.LOOP_NONE:
-		return
+	# One-shots (flips, rolls) are stripped too: the hero's own velocity carries them.
 	for t in a.get_track_count():
 		if a.track_get_type(t) != Animation.TYPE_POSITION_3D or not String(a.track_get_path(t)).ends_with(":Hips"):
 			continue
@@ -364,12 +363,22 @@ static func _make_in_place(a: Animation) -> void:
 		var first: Vector3 = a.track_get_key_value(t, 0)
 		var last: Vector3 = a.track_get_key_value(t, k - 1)
 		var drift := Vector3(last.x - first.x, 0.0, last.z - first.z)
-		if drift.length() < 0.05:
-			continue
-		var length := maxf(a.length, 0.001)
-		for i in k:
-			var v: Vector3 = a.track_get_key_value(t, i)
-			a.track_set_key_value(t, i, v - drift * (a.track_get_key_time(t, i) / length))
+		if a.loop_mode != Animation.LOOP_NONE:
+			if drift.length() < 0.05:
+				continue
+			var length := maxf(a.length, 0.001)
+			for i in k:
+				var v: Vector3 = a.track_get_key_value(t, i)
+				a.track_set_key_value(t, i, v - drift * (a.track_get_key_time(t, i) / length))
+		else:
+			# One-shots that wander (flips, rolls) keep the hips over the body; falls and
+			# knock-downs keep their travel.
+			var lib_name := String(a.resource_name)
+			if lib_name.begins_with("Knock") or lib_name.begins_with("Stand") or lib_name.begins_with("falling"):
+				continue
+			for i in k:
+				var v: Vector3 = a.track_get_key_value(t, i)
+				a.track_set_key_value(t, i, Vector3(first.x, v.y, first.z))
 
 
 ## Natural ground speed of each looping clip in m/s, so playback can match real movement.

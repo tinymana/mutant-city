@@ -10,13 +10,17 @@ signal revived
 signal power_used(slot: int)
 signal blink_used
 
-const WALK := 8.5
-const SPRINT := 13.5
-const SPEEDSTER := 28.0
-const JUMP := 9.5
-const LEAP := 21.0
-const FLY := 17.0
+const WALK := 9.0
+const SPRINT := 15.0
+const SPEEDSTER := 45.0
+const JUMP := 10.5
+const DOUBLE_JUMP := 10.0
+const LEAP := 30.0
+const FLY := 22.0
+const FLY_FAST := 50.0
 const GRAVITY := 24.0
+const ACCEL := 60.0
+const AIR_ACCEL := 22.0
 const MOUSE_SENS := 0.0025
 
 var is_local := true
@@ -54,6 +58,22 @@ var _flash := 0.0
 var _shake := 0.0
 ## Knocked flying: the body is a ragdoll until it settles, then the hero gets up.
 var tumbling := false
+# Acrobatics: coyote time, jump buffer, double jump, wall jumps and runs, vaults, dodges.
+var _coyote := 0.0
+var _jump_buf := 0.0
+var _jumps_left := 1
+var _jump_cut := false
+var _jump_time := 0.0
+var _wallrun_t := 0.0
+var _dodge_t := 0.0
+var _dodge_cd := 0.0
+var _iframes := 0.0
+var _anim_lock := 0.0
+var _bank := 0.0
+var _trail_t := 0.0
+var _tp_aiming := false
+var _tp_marker: Node3D
+var _tp_target := Vector3.ZERO
 var _tumble_t := 0.0
 var _recover := 0.0
 var _last_kb := Vector3.ZERO
@@ -85,7 +105,7 @@ func _ready() -> void:
 
 func _apply_build() -> void:
 	movement = Game.build["movement"]
-	max_hp = 100.0
+	max_hp = 120.0
 	if Game.has_origin("cosmic"):
 		max_hp *= 1.15
 	if Game.has_quirk("glass_cannon"):
@@ -161,29 +181,17 @@ func _physics_process(delta: float) -> void:
 		speed *= 0.35
 	if _recover > 0.0:
 		speed = 0.0
-	if is_local and Input.is_action_just_pressed("movement_power"):
-		_use_movement_power(dir)
+	_dodge_cd = maxf(0.0, _dodge_cd - delta)
+	_iframes = maxf(0.0, _iframes - delta)
+	_anim_lock = maxf(0.0, _anim_lock - delta)
+	if is_local:
+		_travel_input(dir)
+		if Input.is_action_just_pressed("dodge") and _dodge_cd <= 0.0 and not flying and _recover <= 0.0:
+			_dodge(dir)
 	if flying:
-		var vy := 0.0
-		if is_local and Input.is_action_pressed("jump"):
-			vy = 11.0
-		elif is_local and Input.is_action_pressed("descend"):
-			vy = -11.0
-		var fly_speed := FLY * (1.6 if sprinting else 1.0)
-		velocity = velocity.lerp(dir * fly_speed + Vector3.UP * vy, 6.0 * delta)
-		if is_on_floor() and vy < 0.0:
-			flying = false
+		_fly(delta, input, sprinting)
 	else:
-		var accel := 14.0 if is_on_floor() else 5.0
-		velocity.x = lerpf(velocity.x, dir.x * speed, accel * delta)
-		velocity.z = lerpf(velocity.z, dir.z * speed, accel * delta)
-		velocity.y -= GRAVITY * delta
-		if is_on_floor():
-			if is_local and Input.is_action_just_pressed("jump"):
-				velocity.y = LEAP if movement == "super_leap" else JUMP
-		elif movement == "super_leap" and is_local and Input.is_action_pressed("jump") and velocity.y < 0.0:
-			velocity.y = maxf(velocity.y, -3.5)
-		_peak_fall = minf(_peak_fall, velocity.y)
+		_run_and_jump(delta, dir, speed, sprinting)
 	var was_air := not is_on_floor()
 	move_and_slide()
 	if was_air and is_on_floor():
@@ -194,10 +202,256 @@ func _physics_process(delta: float) -> void:
 		global_position = spawn_point
 		velocity = Vector3.ZERO
 	_attack_input()
-	if _since_hurt > 5.0 and hp < max_hp:
-		hp = minf(max_hp, hp + 7.0 * delta)
+	if _since_hurt > 4.0 and hp < max_hp:
+		hp = minf(max_hp, hp + 8.0 * delta)
 		health_changed.emit(hp, max_hp)
 	_animate(delta, Vector2(velocity.x, velocity.z).length())
+	_speed_feel(delta)
+
+
+# --- Movement ---------------------------------------------------------------------
+
+## On foot: snappy acceleration, coyote time and a jump buffer so jumps never get eaten,
+## variable jump height, a hang at the top, then the acrobatics: double jump (flip), wall
+## jumps, wall runs while sprinting, ledge vaults, and Super Speed running up walls.
+func _run_and_jump(delta: float, dir: Vector3, speed: float, sprinting: bool) -> void:
+	var on_floor := is_on_floor()
+	if on_floor:
+		_coyote = 0.12
+		_jumps_left = 2 if movement == "super_leap" else 1
+		_wallrun_t = 0.0
+	else:
+		_coyote -= delta
+	var jump_pressed := is_local and Input.is_action_just_pressed("jump")
+	var jump_held := is_local and Input.is_action_pressed("jump")
+	_jump_buf = 0.14 if jump_pressed else _jump_buf - delta
+	# Horizontal: quick to speed, quick to stop, good control in the air.
+	var hv := Vector2(velocity.x, velocity.z)
+	if _dodge_t > 0.0:
+		_dodge_t -= delta
+	else:
+		var target := Vector2(dir.x, dir.z) * speed
+		var accel := ACCEL if on_floor else AIR_ACCEL
+		if movement == "super_speed" and sprinting:
+			accel = 110.0
+		if on_floor and dir == Vector3.ZERO:
+			accel = 80.0
+		if not on_floor and hv.length() > target.length() and target.length() > 0.1:
+			# Keep momentum in the air instead of braking to walking speed.
+			target = target.normalized() * hv.length()
+		hv = hv.move_toward(target, accel * delta)
+	velocity.x = hv.x
+	velocity.z = hv.y
+	# Gravity: lighter at the top of a jump, heavier on the way down.
+	var g := GRAVITY
+	if not on_floor and absf(velocity.y) < 2.5:
+		g *= 0.55
+	elif velocity.y < 0.0:
+		g *= 1.2
+	velocity.y -= g * delta
+	_jump_time += delta
+	if not jump_held and velocity.y > 4.0 and not _jump_cut and not on_floor and _jump_time > 0.12:
+		velocity.y *= 0.6
+		_jump_cut = true
+	if movement == "super_leap" and jump_held and velocity.y < 0.0:
+		velocity.y = maxf(velocity.y, -4.0)
+	# Walls: sprint into one to run up it (a few steps, or all the way with Super Speed);
+	# sprint alongside one in the air to run along it; jump off it to wall-jump.
+	var wn := _probe_wall(dir) if (not on_floor or sprinting) else Vector3.ZERO
+	var wall := wn != Vector3.ZERO
+	var into := wall and dir.dot(-wn) > 0.45
+	if wall and sprinting and into:
+		if movement == "super_speed":
+			velocity.y = maxf(velocity.y, 22.0)
+			_trail(1.0)
+		elif _wallrun_t < 0.55:
+			_wallrun_t += delta
+			velocity.y = maxf(velocity.y, 8.5)
+	elif wall and not on_floor:
+		if sprinting and hv.length() > 6.0 and _wallrun_t < 1.1:
+			_wallrun_t += delta
+			velocity.y = maxf(velocity.y, 1.5 if _wallrun_t < 0.25 else -1.0)
+			var along := Vector3(velocity.x, 0, velocity.z).slide(wn)
+			if along.length() > 0.1:
+				var v := along.normalized() * maxf(hv.length(), SPRINT)
+				velocity.x = v.x
+				velocity.z = v.z
+		_try_vault(wn)
+	wall = wall and not on_floor
+	# Jumps.
+	if _jump_buf > 0.0:
+		if on_floor or _coyote > 0.0:
+			velocity.y = LEAP if movement == "super_leap" else JUMP
+			_after_jump()
+			if movement == "super_leap":
+				Comic.ring(get_tree(), global_position, 2.5, Game.power_info()["glow"], 0.25)
+		elif wall:
+			# Wall jump: kick away from the wall with a flip.
+			var away := wn * 12.0 + dir * 4.0
+			velocity = Vector3(away.x, JUMP * 1.05, away.z)
+			_jumps_left = maxi(_jumps_left, 1)
+			_after_jump()
+			_one_shot("wall_flip", 0.75, 1.6)
+			Comic.burst(get_tree(), global_position + Vector3.UP - wn * 0.4, Color(0.85, 0.85, 0.9), 8, 3.0, 0.3, 0.4)
+		elif _jumps_left > 0:
+			_jumps_left -= 1
+			velocity.y = DOUBLE_JUMP * (1.4 if movement == "super_leap" else 1.0)
+			if dir != Vector3.ZERO:
+				var boost := dir * maxf(speed, Vector2(velocity.x, velocity.z).length())
+				velocity.x = boost.x
+				velocity.z = boost.z
+			_after_jump()
+			_one_shot("backflip", 0.7, 1.9)
+			Comic.ring(get_tree(), global_position, 1.6, Color(1, 1, 1), 0.2)
+	_peak_fall = minf(_peak_fall, velocity.y)
+
+
+func _after_jump() -> void:
+	_jump_buf = 0.0
+	_coyote = 0.0
+	_jump_cut = false
+	_jump_time = 0.0
+
+
+## A wall within reach (a building face, a ledge), checked around the hero so wall jumps
+## and runs work without pressing into the wall. Returns its normal, or zero.
+func _probe_wall(dir: Vector3) -> Vector3:
+	if is_on_wall():
+		return get_wall_normal()
+	var from := global_position + Vector3.UP * 1.1
+	var dirs: Array[Vector3] = []
+	if dir != Vector3.ZERO:
+		dirs.append(dir.normalized())
+	var hv := Vector3(velocity.x, 0, velocity.z)
+	if hv.length() > 0.5:
+		dirs.append(hv.normalized())
+	dirs.append_array([Vector3.FORWARD, Vector3.BACK, Vector3.LEFT, Vector3.RIGHT])
+	for d in dirs:
+		var hit := Combat.ray(self, from, from + d * 1.05, Combat.WORLD, [get_rid()])
+		if not hit.is_empty() and absf((hit["normal"] as Vector3).y) < 0.3:
+			return hit["normal"]
+	return Vector3.ZERO
+
+
+## Pops up onto a ledge (a roof edge, a wall top) when you jump into it near the top.
+func _try_vault(wall_normal: Vector3) -> void:
+	if velocity.y > 9.0:
+		return
+	var fwd := -wall_normal
+	var top := global_position + Vector3.UP * 2.6 + fwd * 0.9
+	var hit := Combat.ray(self, top, top + Vector3.DOWN * 1.6, Combat.WORLD, [get_rid()])
+	if hit.is_empty() or (hit["normal"] as Vector3).y < 0.7:
+		return
+	var clear := Combat.ray(self, global_position + Vector3.UP * 2.4, top, Combat.WORLD, [get_rid()])
+	if not clear.is_empty():
+		return
+	global_position = (hit["position"] as Vector3) + Vector3.UP * 0.05
+	velocity = fwd * 6.0
+	_one_shot("jump", 0.35, 2.0)
+
+
+## Dodge roll: a quick burst with a moment where hits miss.
+func _dodge(dir: Vector3) -> void:
+	var d := dir if dir.length() > 0.1 else forward_flat()
+	var v := d.normalized() * (17.0 if is_on_floor() else 13.0)
+	velocity.x = v.x
+	velocity.z = v.z
+	_dodge_t = 0.32
+	_iframes = 0.38
+	_dodge_cd = 0.65
+	model.rotation.y = atan2(d.x, d.z)
+	_one_shot("sprint_roll", 0.55, 1.7)
+	Comic.burst(get_tree(), global_position + Vector3.UP * 0.3, Color(0.85, 0.82, 0.9), 10, 3.0, 0.3, 0.4)
+
+
+## Flight: fly where you look; sprint is the afterburner; the body banks into turns.
+func _fly(delta: float, input: Vector2, sprinting: bool) -> void:
+	var cb := camera.global_transform.basis
+	var want := -cb.z * -input.y + cb.x * input.x
+	if want.length() > 1.0:
+		want = want.normalized()
+	var vy := 0.0
+	if is_local and Input.is_action_pressed("jump"):
+		vy = 1.0
+	elif is_local and Input.is_action_pressed("descend"):
+		vy = -1.0
+	var top := FLY_FAST if sprinting else FLY
+	velocity = velocity.lerp(want * top + Vector3.UP * vy * 14.0, (2.2 if sprinting else 3.5) * delta)
+	_bank = lerpf(_bank, -input.x * 0.6, 4.0 * delta)
+	if sprinting and velocity.length() > 30.0:
+		_trail(0.6)
+	if is_on_floor() and vy < 0.0:
+		flying = false
+
+
+func _travel_input(dir: Vector3) -> void:
+	var glow: Color = Game.power_info()["glow"]
+	if movement == "teleport":
+		# Hold F to aim, release to blink there (rooftops included).
+		if Input.is_action_pressed("movement_power"):
+			_tp_aiming = true
+			_aim_teleport()
+		elif _tp_aiming:
+			_tp_aiming = false
+			if _tp_marker:
+				_tp_marker.visible = false
+			if blink_cd <= 0.0 and _tp_target != Vector3.ZERO:
+				Comic.burst(get_tree(), global_position + Vector3.UP, glow, 20, 4.0)
+				global_position = _tp_target
+				velocity = Vector3.ZERO
+				Comic.burst(get_tree(), global_position + Vector3.UP, glow, 20, 4.0)
+				Comic.sfx(get_tree(), global_position + Vector3.UP * 2.0, "BAMF!", glow, 90)
+				blink_cd = 0.6
+				blink_used.emit()
+		return
+	if Input.is_action_just_pressed("movement_power"):
+		_use_movement_power(dir)
+
+
+func _aim_teleport() -> void:
+	var from := camera.global_position
+	var fwd := -camera.global_transform.basis.z
+	var hit := Combat.ray(self, from, from + fwd * 75.0, Combat.WORLD, [get_rid()])
+	var p := from + fwd * 60.0
+	if not hit.is_empty():
+		var n: Vector3 = hit["normal"]
+		p = (hit["position"] as Vector3) + (Vector3.UP * 0.1 if n.y > 0.6 else n * 1.0)
+	_tp_target = p
+	if _tp_marker == null:
+		_tp_marker = Node3D.new()
+		_tp_marker.top_level = true
+		add_child(_tp_marker)
+		var mi := MeshInstance3D.new()
+		var tm := TorusMesh.new()
+		tm.inner_radius = 0.7
+		tm.outer_radius = 0.95
+		mi.mesh = tm
+		mi.material_override = Comic.glow_material(Game.power_info()["glow"])
+		_tp_marker.add_child(mi)
+	_tp_marker.visible = true
+	_tp_marker.global_position = p + Vector3.UP * 0.1
+
+
+## Speed you can feel: the camera widens with speed, and fast movers leave a streak.
+func _speed_feel(delta: float) -> void:
+	var sp := velocity.length()
+	camera.fov = lerpf(camera.fov, 70.0 + clampf((sp - 12.0) / 38.0, 0.0, 1.0) * 22.0, 4.0 * delta)
+	if movement == "super_speed" and sp > 25.0 and is_on_floor():
+		_trail(0.7)
+
+
+func _trail(strength: float) -> void:
+	_trail_t -= get_physics_process_delta_time()
+	if _trail_t > 0.0:
+		return
+	_trail_t = 0.05
+	Comic.burst(get_tree(), global_position + Vector3.UP * randf_range(0.3, 1.5), Game.power_info()["glow"], int(4 * strength) + 1, 1.0, 0.25, 0.35)
+
+
+## Plays an acrobatic one-shot (flip, roll, vault) that locomotion won't interrupt.
+func _one_shot(key: String, lock: float, speed := 1.0) -> void:
+	_anim_lock = lock
+	avatar.play_once(key, "fall", 0.06, speed)
 
 
 func _attack_input() -> void:
@@ -243,17 +497,34 @@ func _use_movement_power(dir: Vector3) -> void:
 			blink_cd = 1.4
 			blink_used.emit()
 		"super_leap":
-			if is_on_floor():
-				velocity.y = LEAP * 1.25
-				velocity += (dir if dir.length() > 0.1 else -pivot.global_transform.basis.z) * 10.0
+			if is_on_floor() or _coyote > 0.0:
+				var fwd := dir if dir.length() > 0.1 else forward_flat()
+				velocity = fwd * 26.0 + Vector3.UP * LEAP * 1.05
+				_after_jump()
+				Comic.ring(get_tree(), global_position, 4.0, Game.power_info()["glow"], 0.3)
 				Comic.sfx(get_tree(), global_position + Vector3.UP, "BOING!", Game.power_info()["glow"], 90)
 		"super_speed":
-			velocity += (dir if dir.length() > 0.1 else -pivot.global_transform.basis.z) * 30.0
+			velocity += (dir if dir.length() > 0.1 else forward_flat()) * 35.0
 			Comic.burst(get_tree(), global_position + Vector3.UP, Game.power_info()["glow"], 16, 3.0)
 			Comic.sfx(get_tree(), global_position + Vector3.UP * 2.0, "ZOOM!", Game.power_info()["glow"], 90)
 
 
 func _landed() -> void:
+	var hspeed := Vector2(velocity.x, velocity.z).length()
+	if _peak_fall < -24.0 and movement == "super_leap" or (Game.has_quirk("heavy") and _peak_fall < -16.0):
+		# Ground pound.
+		Comic.ring(get_tree(), global_position, 7.0, Game.power_info()["glow"], 0.35)
+		Comic.burst(get_tree(), global_position + Vector3.UP * 0.3, Color(0.75, 0.7, 0.65), 22, 8.0, 0.5, 0.6)
+		Comic.sfx(get_tree(), global_position + Vector3.UP, "THOOM!", Color(1.0, 0.8, 0.3), 120)
+		Combat.hit_sphere(self, global_position, 6.0, {"damage": 20.0 * damage_mult(), "source": self, "push": 10.0, "pop": 4.0, "building": 0.4, "kind": "heavy"}, Combat.ENEMIES | Combat.PROPS)
+		shake(0.5)
+	elif _peak_fall < -18.0 and hspeed > 6.0:
+		_one_shot("sprint_roll", 0.45, 1.8)
+	elif _peak_fall < -14.0:
+		Comic.burst(get_tree(), global_position + Vector3.UP * 0.2, Color(0.8, 0.78, 0.85), 10, 4.0, 0.35, 0.45)
+		shake(0.2)
+	_peak_fall = 0.0
+	return
 	if Game.has_quirk("heavy") and _peak_fall < -16.0:
 		Comic.ring(get_tree(), global_position, 6.0, Color(0.9, 0.8, 0.6))
 		Comic.sfx(get_tree(), global_position + Vector3.UP, "THOOM!", Color(1.0, 0.8, 0.3), 120)
@@ -263,6 +534,9 @@ func _landed() -> void:
 
 func take_hit(info: Dictionary) -> void:
 	if downed:
+		return
+	if _iframes > 0.0:
+		Comic.sfx(get_tree(), global_position + Vector3.UP * 2.2, "DODGED!", Color(0.8, 0.95, 1.0), 80)
 		return
 	var dmg := float(info.get("damage", 0.0))
 	if Game.has_quirk("magnetic"):
@@ -425,10 +699,14 @@ func _animate(delta: float, speed: float) -> void:
 	_air = 0.0 if is_on_floor() else _air + delta
 	var lean := 0.0
 	var fly_aim := 0.0
-	if flying:
+	if _anim_lock > 0.0 and not flying:
+		pass
+	elif flying:
 		avatar.play("idle_fight", 0.3)
 		lean = clampf(speed / FLY, 0.0, 1.0) * 1.2
 		fly_aim = clampf((speed - 4.0) / 8.0, 0.0, 1.0)
+	elif not is_on_floor() and _wallrun_t > 0.0 and _wallrun_t < 1.1 and velocity.y > -2.0:
+		avatar.move_anim("run", maxf(speed, 8.0), 0.15)
 	elif not is_on_floor():
 		if velocity.y > 2.0 and _air < 0.6:
 			avatar.play("jump", 0.12)
@@ -449,6 +727,7 @@ func _animate(delta: float, speed: float) -> void:
 	else:
 		avatar.move_anim("run", speed, 0.2)
 	model.rotation.x = lerpf(model.rotation.x, lean, 5.0 * delta)
+	model.rotation.z = lerpf(model.rotation.z, _bank if flying else 0.0, 5.0 * delta)
 	# Arms: blasts point at the crosshair, flying punches through the air, repair beams at the job.
 	var blast := clampf(1.0 - (_since_attack - 0.3) / 0.25, 0.0, 1.0)
 	if blast > 0.0:

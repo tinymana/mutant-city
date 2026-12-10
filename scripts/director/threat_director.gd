@@ -42,6 +42,9 @@ var _event_t := 0.0
 var _hot_spot := Vector3.ZERO
 var _beacon: Node3D
 var _victim: Civilian
+## Street crews: Red Hand groups hanging around corners, City of Heroes style.
+var crews: Array = []
+var _crew_t := 5.0
 
 
 func _ready() -> void:
@@ -50,6 +53,8 @@ func _ready() -> void:
 
 ## Patrol begins: no fight, just a district that needs a hero.
 func start() -> void:
+	for i in _crew_target():
+		spawn_crew()
 	stage = "patrol"
 	_next_event = randf_range(35.0, 60.0)
 	stage_changed.emit("patrol", "PATROL · " + district.district_name.to_upper(), "Help out and keep an ear on the radio")
@@ -57,6 +62,10 @@ func start() -> void:
 
 
 func _process(delta: float) -> void:
+	_crew_t -= delta
+	if _crew_t <= 0.0:
+		_crew_t = 20.0
+		_refresh_crews()
 	match stage:
 		"patrol":
 			# Undone work slowly raises the threat.
@@ -230,6 +239,81 @@ func _remove_beacon() -> void:
 	if is_instance_valid(_beacon):
 		_beacon.queue_free()
 	_beacon = null
+
+
+## How many crews hang around: more in a dangerous district.
+func _crew_target() -> int:
+	return 3 + int(threat / 25.0)
+
+
+## A crew of 3-5 on a corner away from the hero: thugs, maybe gunners, maybe a brute.
+func spawn_crew() -> void:
+	var spot := Vector3.ZERO
+	for attempt in 12:
+		var p := district.random_street_point()
+		if p.distance_to(hero.global_position) < 35.0:
+			continue
+		var crowded := false
+		for c in crews:
+			if not (c as Array).is_empty() and is_instance_valid(c[0]) and (c[0] as Node3D).global_position.distance_to(p) < 28.0:
+				crowded = true
+		if not crowded:
+			spot = p
+			break
+	if spot == Vector3.ZERO:
+		return
+	var kinds := ["thug", "thug", "thug"]
+	if randf() < 0.7:
+		kinds.append("gunner")
+	if randf() < 0.4:
+		kinds.append("thug" if randf() < 0.6 else "gunner")
+	if threat > 35.0 and randf() < 0.35:
+		kinds.append("brute")
+	var crew: Array = []
+	for i in kinds.size():
+		var e := Enemy.new()
+		e.setup(kinds[i], hero, district, 1.0 + (Game.level - 1) * 0.1)
+		e.loiter = true
+		e.aggro = false
+		get_parent().add_child(e)
+		var ang := TAU * i / kinds.size()
+		e.global_position = spot + Vector3(cos(ang), 0, sin(ang)) * 2.4 + Vector3.UP * 0.4
+		e._home = e.global_position
+		crew.append(e)
+	for e in crew:
+		e.crew = crew
+		e.look_at(Vector3(spot.x, e.global_position.y, spot.z), Vector3.UP, true)
+	crews.append(crew)
+
+
+## Beaten crews are replaced (a little later) somewhere else in the district.
+func _refresh_crews() -> void:
+	var live: Array = []
+	for c in crews:
+		var any := false
+		for e in c:
+			if is_instance_valid(e) and not e.dead:
+				any = true
+		if any:
+			live.append(c)
+	crews = live
+	if crews.size() < _crew_target() and stage == "patrol":
+		spawn_crew()
+
+
+## The nearest crew still standing, for the HUD tracker (zero when none).
+func nearest_crew() -> Vector3:
+	var best := Vector3.ZERO
+	var best_d := INF
+	for c in crews:
+		for e in c:
+			if is_instance_valid(e) and not e.dead:
+				var d := (e as Node3D).global_position.distance_to(hero.global_position)
+				if d < best_d:
+					best_d = d
+					best = (e as Node3D).global_position
+				break
+	return best
 
 
 ## Where the current event is, for the HUD (zero when there is none).

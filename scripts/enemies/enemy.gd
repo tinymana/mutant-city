@@ -8,9 +8,9 @@ signal died(enemy: Enemy)
 signal phase_changed(phase: int)
 
 const KINDS := {
-	"thug": {"hp": 45.0, "speed": 6.4, "dmg": 8.0, "range": 2.3, "cd": 1.1, "xp": 10, "scale": 1.0, "jacket": Color(0.25, 0.27, 0.3), "skin": Color(0.55, 0.75, 0.45), "resist": 1.0},
-	"gunner": {"hp": 32.0, "speed": 5.2, "dmg": 6.0, "range": 20.0, "cd": 1.5, "xp": 12, "scale": 0.95, "jacket": Color(0.42, 0.2, 0.5), "skin": Color(0.7, 0.62, 0.85), "resist": 1.0},
-	"brute": {"hp": 200.0, "speed": 4.6, "dmg": 18.0, "range": 3.6, "cd": 2.6, "xp": 45, "scale": 1.5, "jacket": Color(0.5, 0.15, 0.12), "skin": Color(0.6, 0.6, 0.66), "resist": 0.45},
+	"thug": {"hp": 60.0, "speed": 6.8, "dmg": 7.0, "range": 2.3, "cd": 1.2, "xp": 10, "scale": 1.0, "jacket": Color(0.25, 0.27, 0.3), "skin": Color(0.55, 0.75, 0.45), "resist": 1.0},
+	"gunner": {"hp": 45.0, "speed": 5.4, "dmg": 5.0, "range": 22.0, "cd": 1.6, "xp": 12, "scale": 0.95, "jacket": Color(0.42, 0.2, 0.5), "skin": Color(0.7, 0.62, 0.85), "resist": 1.0},
+	"brute": {"hp": 240.0, "speed": 4.8, "dmg": 16.0, "range": 3.6, "cd": 2.6, "xp": 45, "scale": 1.5, "jacket": Color(0.5, 0.15, 0.12), "skin": Color(0.6, 0.6, 0.66), "resist": 0.45},
 	"boss": {"hp": 1600.0, "speed": 5.6, "dmg": 24.0, "range": 5.0, "cd": 1.6, "xp": 300, "scale": 2.5, "jacket": Color(0.75, 0.12, 0.12), "skin": Color(0.5, 0.45, 0.62), "resist": 0.12},
 }
 
@@ -39,6 +39,13 @@ var _flash := 0.0
 var _swing_t := 0.0
 var tumbling := false
 var held := false
+## A street crew hanging around a corner: idle until the hero comes close or attacks,
+## then the whole crew fights; they give up the chase if the hero gets far away.
+var loiter := false
+var aggro := true
+var crew: Array = []
+var _home := Vector3.ZERO
+var _leash_t := 0.0
 var _tumble_t := 0.0
 var _last_kb := Vector3.ZERO
 var _swing_dir := Vector3.ZERO
@@ -128,10 +135,29 @@ func _decide(delta: float) -> Vector3:
 	var goal := target.global_position
 	var range_needed := float(cfg["range"])
 	var hero_dist := global_position.distance_to(goal)
+	if loiter:
+		if not aggro:
+			if hero_dist < 17.0 and not target.downed and not target.tumbling:
+				alert_crew()
+			else:
+				# Hang around the corner, drifting back to their spot.
+				var back := _home - global_position
+				back.y = 0.0
+				return back.normalized() * 1.2 if back.length() > 1.5 else Vector3.ZERO
+		elif hero_dist > 55.0 or target.downed:
+			_leash_t += delta
+			if _leash_t > 6.0:
+				for m in crew:
+					if is_instance_valid(m) and not m.dead:
+						m.aggro = false
+						m._leash_t = 0.0
+				return Vector3.ZERO
+		else:
+			_leash_t = 0.0
 	_think -= delta
 	if _think <= 0.0:
 		_think = 1.0
-		if (target.downed or hero_dist > 42.0) and kind != "boss":
+		if (target.downed or hero_dist > 42.0) and kind != "boss" and not loiter:
 			_vandal = _pick_vandal_target()
 		else:
 			_vandal = null
@@ -340,9 +366,26 @@ func _throw() -> void:
 
 # --- Taking hits ----------------------------------------------------------
 
+## The crew notices the hero and piles in.
+func alert_crew() -> void:
+	if aggro:
+		return
+	var first := true
+	for m in crew:
+		if is_instance_valid(m) and not m.dead and not m.aggro:
+			m.aggro = true
+			m._attack_cd = randf_range(0.4, 1.2)
+			if first:
+				Comic.sfx(get_tree(), m.global_position + Vector3.UP * 2.4, ["HEY!", "GET 'IM!", "IT'S A HERO!", "RED HAND!"].pick_random(), Color(1.0, 0.35, 0.3), 100)
+				first = false
+	aggro = true
+
+
 func take_hit(info: Dictionary) -> void:
 	if dead:
 		return
+	if loiter and not aggro:
+		alert_crew()
 	var d := float(info.get("damage", 0.0))
 	if _freeze_t > 0.0:
 		d *= 1.5

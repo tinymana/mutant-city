@@ -318,7 +318,8 @@ func _build_pause(root: Control) -> Control:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(title)
 	var help := UIKit.label(
-		"WASD move · Mouse look · Space jump · Shift sprint\n" +
+		"WASD move · Mouse look · Space jump (again to flip, at walls to wall-jump)\n" +
+		"Shift sprint (along walls to wall-run) · Ctrl dodge roll\n" +
 		"Left click basic power · Right click heavy · Q area power\n" +
 		"F movement power · E interact (hold) · R radio (find trouble)\n" +
 		"Esc pause · Controller supported", 20, UIKit.INK, false)
@@ -477,6 +478,9 @@ func _update_jobs() -> void:
 	var ev := d.event_position()
 	if ev != Vector3.ZERO:
 		lines.append("⚠ %s  %s" % [_event_title.text, _direction(ev)])
+	var crew := d.nearest_crew()
+	if crew != Vector3.ZERO and ev == Vector3.ZERO:
+		lines.append("⚔ RED HAND CREW  %s" % _direction(crew))
 	var near: Array[Dictionary] = main.jobs.nearest(3)
 	for jb in near:
 		lines.append("%s  %s" % [CityJobs.title(jb["type"], int(jb["steps"])), _direction(jb["pos"])])
