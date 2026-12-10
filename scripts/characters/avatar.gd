@@ -228,12 +228,45 @@ static func _library(file: String) -> AnimationLibrary:
 		# Mixamo toe curls come out pointing up on these feet; the rest pose is flat, so drop them.
 		for an in lib.get_animation_list():
 			var a := lib.get_animation(an)
+			_make_in_place(a)
 			for t in range(a.get_track_count() - 1, -1, -1):
 				var tp := String(a.track_get_path(t))
 				if tp.ends_with(":LeftToes") or tp.ends_with(":RightToes"):
 					a.remove_track(t)
 	_libraries[file] = lib
 	return lib
+
+
+## Mixamo walk and run cycles travel forward and then snap back each loop. The game moves
+## the character itself, so looping clips have that drift taken out (the bob stays).
+static func _make_in_place(a: Animation) -> void:
+	if a.loop_mode == Animation.LOOP_NONE:
+		return
+	for t in a.get_track_count():
+		if a.track_get_type(t) != Animation.TYPE_POSITION_3D or not String(a.track_get_path(t)).ends_with(":Hips"):
+			continue
+		var k := a.track_get_key_count(t)
+		if k < 2:
+			continue
+		var first: Vector3 = a.track_get_key_value(t, 0)
+		var last: Vector3 = a.track_get_key_value(t, k - 1)
+		var drift := Vector3(last.x - first.x, 0.0, last.z - first.z)
+		if drift.length() < 0.05:
+			continue
+		var length := maxf(a.length, 0.001)
+		for i in k:
+			var v: Vector3 = a.track_get_key_value(t, i)
+			a.track_set_key_value(t, i, v - drift * (a.track_get_key_time(t, i) / length))
+
+
+## Natural ground speed of each looping clip in m/s, so playback can match real movement.
+const CLIP_SPEED := {"walk": 1.6, "run": 4.25, "limp": 1.0}
+
+
+## Plays a locomotion clip at the rate that matches `ground_speed` (no foot sliding).
+func move_anim(key: String, ground_speed: float, blend := 0.2) -> void:
+	var natural: float = CLIP_SPEED.get(key, 1.0) * scale.x * (_model.scale.x if _model else 1.0)
+	play(key, blend, clampf(ground_speed / maxf(natural, 0.01), 0.5, 2.8))
 
 
 func has_anim(key: String) -> bool:
@@ -249,8 +282,8 @@ func play(key: String, blend := 0.2, speed := 1.0) -> void:
 		player.speed_scale = speed
 		return
 	current = key
-	player.speed_scale = 1.0
-	player.play(_clip[key], blend, speed)
+	player.play(_clip[key], blend)
+	player.speed_scale = speed
 
 
 ## Plays a one-shot (cheer, rescue, get up) then returns to `after`.
@@ -258,8 +291,8 @@ func play_once(key: String, after := "idle", blend := 0.15, speed := 1.0) -> voi
 	if not _clip.has(key) or player == null:
 		return
 	current = key
-	player.speed_scale = 1.0
-	player.play(_clip[key], blend, speed)
+	player.play(_clip[key], blend)
+	player.speed_scale = speed
 	await player.animation_finished
 	if is_inside_tree() and current == key:
 		play(after)

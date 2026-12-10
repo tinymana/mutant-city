@@ -108,7 +108,7 @@ func _physics_process(delta: float) -> void:
 		velocity.x = dir.x * speed
 		velocity.z = dir.z * speed
 		avatar.rotation.y = lerp_angle(avatar.rotation.y, atan2(dir.x, dir.z), 8.0 * delta)
-		avatar.play("run" if speed > 3.0 else "walk", 0.25, 1.15 if speed > 3.0 else 1.0)
+		avatar.move_anim("run" if speed > 3.0 else "walk", speed, 0.25)
 	else:
 		velocity.x = 0.0
 		velocity.z = 0.0

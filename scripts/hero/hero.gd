@@ -390,10 +390,10 @@ func _animate(delta: float, speed: float) -> void:
 				avatar.play("idle_fight", 0.3)
 	elif speed < 0.6:
 		avatar.play("idle_fight" if _since_attack < 4.0 else "idle", 0.3)
-	elif speed < 3.0:
-		avatar.play("walk", 0.25, clampf(speed / 1.6, 0.6, 1.6))
+	elif speed < 2.6:
+		avatar.move_anim("walk", speed, 0.25)
 	else:
-		avatar.play("run", 0.2, clampf(speed / 6.0, 0.85, 2.6))
+		avatar.move_anim("run", speed, 0.2)
 	model.rotation.x = lerpf(model.rotation.x, lean, 5.0 * delta)
 	# Arms: blasts point at the crosshair, flying punches through the air, repair beams at the job.
 	var blast := clampf(1.0 - (_since_attack - 0.3) / 0.25, 0.0, 1.0)

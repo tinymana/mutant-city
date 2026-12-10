@@ -509,13 +509,12 @@ func _animate(delta: float, speed: float, frozen: bool) -> void:
 	var aim := clampf(_swing_t / 0.12, 0.0, 1.0)
 	avatar.aim_arm(true, _swing_dir, aim)
 	avatar.aim_arm(false, _swing_dir, aim if _swing_both else 0.0)
-	var s := float(cfg["scale"])
-	var real := speed / s
+	var real := speed / float(cfg["scale"])
 	if kind == "boss" and _charge_t > 0.0:
-		avatar.play("run", 0.15, 1.8)
-	elif real > 3.2:
-		avatar.play("run", 0.2, clampf(real / 5.5, 0.8, 1.8))
+		avatar.move_anim("run", 27.0, 0.15)
+	elif real > 2.6:
+		avatar.move_anim("run", speed, 0.2)
 	elif real > 0.4:
-		avatar.play("walk", 0.2, clampf(real / 1.5, 0.7, 1.8))
+		avatar.move_anim("walk", speed, 0.2)
 	else:
 		avatar.play("idle_fight", 0.25)
