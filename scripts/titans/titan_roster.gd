@@ -12,7 +12,7 @@ const TITANS := {
 		"kind": "reptile",
 		"model": "res://assets/titans/titan_reptile.glb",
 		"hp": 4200.0,
-		"scale": 1.45,
+		"scale": 1.0,
 		"speed": 4.8,
 		"xp": 600,
 		"scales": Color(0.22, 0.3, 0.26),

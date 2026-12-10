@@ -66,9 +66,11 @@ func _run() -> void:
 	await _shot("02_roar")
 	# Let it walk into the blocks.
 	hero.global_position = titan.global_position + titan.forward() * 70.0 + Vector3.UP * 1.0
-	await _wait(240)
-	_frame(1.0, 85.0, 30.0, 16.0)
+	await _wait(200)
+	_frame(1.0, 70.0, 8.0, 14.0)
 	await _shot("03_walk")
+	await _wait(32)
+	await _shot("03b_walk_step")
 	await _wait(150)
 	_frame(-0.9, 90.0, 45.0, 10.0)
 	await _shot("04_wreckage")
@@ -98,11 +100,13 @@ func _run() -> void:
 	await _wait(60)
 	await _shot("10_beam_sweep")
 	await _wait(120)
-	# Down it goes.
-	titan.take_hit({"damage": 999999.0, "point": titan.global_position})
-	await _wait(150)
-	_frame(1.0, 90.0, 30.0, 8.0)
-	await _shot("11_fall")
+	# Down it goes: hit from the side so it topples across the street.
+	_frame(1.0, 95.0, 25.0, 14.0)
+	titan.take_hit({"damage": 999999.0, "point": titan.global_position + titan.forward().cross(Vector3.UP) * 15.0})
+	await _wait(70)
+	await _shot("11_fall_start")
+	await _wait(40)
+	await _shot("11b_falling")
 	await _wait(60)
 	await _shot("12_down")
 	# Aftermath from the hero's view.

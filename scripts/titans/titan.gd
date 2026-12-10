@@ -26,6 +26,8 @@ var _rest := {}
 var _hitboxes: Array = []
 var _flash := 0.0
 var _plow_t := 0.0
+## Where the last hit landed, so the titan can flinch away from it.
+var last_hit := Vector3.ZERO
 
 
 func setup(titan_id: String, data: Dictionary) -> void:
@@ -175,6 +177,7 @@ func take_hit(hit: Dictionary) -> void:
 		return
 	var d := float(hit.get("damage", 0.0))
 	var at: Vector3 = hit.get("point", global_position)
+	last_hit = at
 	for wb in weak_bones:
 		if bone_pos(wb).distance_to(at) < 5.0:
 			d *= 2.0
