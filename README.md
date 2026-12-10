@@ -12,8 +12,8 @@ One procedurally built district, "The Docks": a 5 × 2 grid of city blocks by th
 - **Mutation roll:** power set, travel power (inherited, or earned at level 2), origin and quirk
 - **Four power sets,** three powers each: Fire, Kinetic, Gravity, Ice/Water
 - **Destructible buildings:** floors crack, break and bring everything above them down
-- **Threat Director:** four escalating Red Hand waves, then the boss, Big Mo (two phases)
-- **Repair phase:** rebuild floors, clear wrecks, rescue residents, serve at the shelter for XP
+- **Patrol and rare events:** roam the district helping out; the Threat Director rolls muggings (common), Red Hand raids, Big Mo (rare) and titan attacks (very rare) from the district's threat level
+- **City jobs:** always on: rebuild floors, put out building fires, help hurt residents, dig out trapped ones, clear wrecks, fix the street and serve at the shelter for XP
 - **Comic look:** cel shading, halftone shadows, ink outlines, sound-effect lettering
 - Solo for now, structured so co-op slots in next (only the local hero reads input)
 
@@ -27,7 +27,7 @@ One procedurally built district, "The Docks": a 5 × 2 grid of city blocks by th
 | Basic / heavy / area power | Left click / right click / Q | RT / LT / RB |
 | Travel power | F (Flight: Space rises, C sinks) | LB |
 | Interact (hold) | E | X |
-| Finish repair phase early | Enter | Y |
+| Radio (find trouble sooner) | R | Y |
 | Pause | Esc | Start |
 
 ## Project layout
@@ -36,7 +36,7 @@ One procedurally built district, "The Docks": a 5 × 2 grid of city blocks by th
 - `scripts/world/`: district generation, buildings and floors, cars, residents
 - `scripts/hero/`, `scripts/powers/`: hero controller and the four power sets
 - `scripts/enemies/`: Red Hand gang and Big Mo
-- `scripts/director/`: Threat Director and repair phase
+- `scripts/director/`: Threat Director (patrol and events) and city jobs
 - `scripts/ui/`: title screen, HUD, comic UI kit
 - `scripts/comic.gd`: cel shader, outlines, sound-effect lettering
 
@@ -45,4 +45,4 @@ One procedurally built district, "The Docks": a 5 × 2 grid of city blocks by th
 ```
 godot --headless --path . res://tests/smoke_test.tscn
 ```
-Plays the whole loop headless (destruction, every power, all waves, Big Mo, repair, debrief) and exits with the number of failures.
+Plays the whole loop headless (destruction, every power, patrol events, Big Mo, titans, city jobs, the creator, the patrol report) and exits with the number of failures.

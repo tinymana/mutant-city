@@ -1,11 +1,12 @@
 extends Node3D
 ## The game scene: dusk lighting, a procedural district, the hero, the Threat Director,
-## the repair phase and the HUD. The flow is intro → four waves → Big Mo → repair → debrief.
+## city jobs and the HUD. You patrol the district, help and repair, and every so often an
+## event erupts (a mugging, a gang raid, Big Mo, a titan). End the patrol from the pause menu.
 
 var district: District
 var hero: Hero
 var director: ThreatDirector
-var repair: RepairPhase
+var jobs: CityJobs
 var hud: Hud
 
 
@@ -27,18 +28,18 @@ func _ready() -> void:
 	director.hero = hero
 	director.district = district
 	add_child(director)
-	repair = RepairPhase.new()
-	repair.name = "RepairPhase"
-	repair.hero = hero
-	repair.district = district
-	add_child(repair)
+	jobs = CityJobs.new()
+	jobs.name = "CityJobs"
+	jobs.hero = hero
+	jobs.district = district
+	add_child(jobs)
+	director.jobs = jobs
 	hud = Hud.new()
 	hud.name = "Hud"
 	add_child(hud)
 	hud.bind(self)
 	district.floors_lost.connect(func(n: int) -> void: director.threat = minf(100.0, director.threat + n))
-	director.fight_over.connect(repair.start)
-	repair.finished.connect(hud.show_debrief)
+	jobs.job_done.connect(func(_t: String, _xp: int) -> void: director.threat = maxf(0.0, director.threat - 2.0))
 	if Game.mode == "titan":
 		hero.arm.spring_length = 9.0
 		director.start_titan()

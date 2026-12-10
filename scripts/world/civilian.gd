@@ -58,6 +58,13 @@ func setup(rng: RandomNumberGenerator, is_trapped := false, outfits: Array = [])
 		avatar.play("knock_down", 0.0)
 
 
+## Hurt in the street (a city job): lying down, calling out until a hero helps.
+func set_hurt() -> void:
+	if _help:
+		_help.text = "OUCH… HELP?"
+		_help.modulate = Color(1.0, 0.7, 0.8)
+
+
 func panic(from: Vector3) -> void:
 	if trapped or saved:
 		return

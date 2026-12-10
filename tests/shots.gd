@@ -63,15 +63,16 @@ func _run() -> void:
 		await _wait(40)
 		hero.global_position = qb.site_position() + Vector3.UP * 0.5
 		hero._yaw = atan2(qb.front_dir.x, qb.front_dir.z)
-		main.director.stage = "done"
-		main.repair.start()
+		main.jobs.scan()
+		main.jobs.spawn_ambient("fire")
+		main.jobs.spawn_ambient("help")
 		await _wait(30)
 		await _shot("07_repair")
 		main.hud._offer_travel_power()
 		await _wait(10)
 		await _shot("08_travel_pick")
 		get_tree().paused = false
-		main.repair.finish()
+		main.hud.show_debrief()
 		await _wait(10)
 		await _shot("09_debrief")
 		get_tree().quit()
@@ -101,15 +102,14 @@ func _run() -> void:
 	# Skip to the repair phase.
 	for e in get_tree().get_nodes_in_group("enemies"):
 		e.queue_free()
-	main.director.stage = "done"
-	main.repair.start()
+	main.jobs.scan()
 	await _wait(30)
 	await _shot("07_repair")
 	main.hud._offer_travel_power()
 	await _wait(10)
 	await _shot("08_travel_pick")
 	get_tree().paused = false
-	main.repair.finish()
+	main.hud.show_debrief()
 	await _wait(10)
 	await _shot("09_debrief")
 	get_tree().quit()

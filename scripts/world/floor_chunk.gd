@@ -12,6 +12,10 @@ var state := 0
 var mesh: MeshInstance3D
 var base_color := Color.WHITE
 var _smoke: CPUParticles3D
+## On fire (a city job): smoke and flames until a hero puts it out.
+var burning := false
+var burn_time := 0.0
+var _flames: CPUParticles3D
 
 
 func setup(b: Node, i: int, s: Vector3, color: Color, hp_value: float) -> void:
@@ -134,3 +138,39 @@ func set_destroyed(destroyed: bool) -> void:
 		hp = max_hp
 		_show_state(0)
 		state = 0
+
+
+func ignite() -> void:
+	burning = true
+	burn_time = 0.0
+	_start_smoke()
+	if _flames == null:
+		_flames = CPUParticles3D.new()
+		_flames.amount = 30
+		_flames.lifetime = 0.7
+		_flames.direction = Vector3.UP
+		_flames.spread = 25.0
+		_flames.initial_velocity_min = 1.5
+		_flames.initial_velocity_max = 3.5
+		_flames.gravity = Vector3(0, 2.0, 0)
+		_flames.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+		_flames.emission_box_extents = Vector3(size.x * 0.48, size.y * 0.3, size.z * 0.48)
+		var fm := BoxMesh.new()
+		fm.size = Vector3.ONE * 0.6
+		fm.material = Comic.glow_material(Color(1.0, 0.5, 0.1))
+		_flames.mesh = fm
+		var curve := Curve.new()
+		curve.add_point(Vector2(0, 1.0))
+		curve.add_point(Vector2(1, 0.1))
+		_flames.scale_amount_curve = curve
+		add_child(_flames)
+	_flames.emitting = true
+
+
+func extinguish() -> void:
+	burning = false
+	burn_time = 0.0
+	if _flames:
+		_flames.emitting = false
+	if _smoke and state < 2:
+		_smoke.emitting = false

@@ -2,7 +2,7 @@ extends Node
 ## Headless end-to-end check of the Phase 1 loop:
 ##   godot --headless --path . res://tests/smoke_test.tscn
 ## Loads the game, collapses a building, fires every power set, plays through all waves and
-## Big Mo, runs the repair phase and opens the debrief. Exits with the number of failures.
+## patrol events (mugging, raid, Big Mo), city jobs and the patrol report. Exits with the number of failures.
 
 var _passed := 0
 var _failed := 0
@@ -45,7 +45,6 @@ func _run() -> void:
 	var district: District = main.district
 	var hero: Hero = main.hero
 	var director: ThreatDirector = main.director
-	var repair: RepairPhase = main.repair
 	check(district.buildings.size() >= 25, "district has buildings (%d)" % district.buildings.size())
 	check(district.cars.size() >= 10, "district has parked cars (%d)" % district.cars.size())
 	check(district.intersections.size() == 18, "street grid has 18 intersections")
@@ -87,29 +86,51 @@ func _run() -> void:
 			e.take_hit({"damage": 99999.0})
 		await _frames(5)
 
-	# The Threat Director: four waves, then Big Mo.
-	check(director.stage in ["intro", "wave", "breather"], "director is running waves (%s)" % director.stage)
-	var waves_seen := {}
-	var boss_seen := false
-	var guard := 0
-	while director.stage != "done" and guard < 6000:
-		guard += 1
-		director._stage_t = minf(director._stage_t, 0.05)
-		director._spawn_t = 0.0
-		if director.stage == "wave":
-			waves_seen[director.wave] = true
-		if director.stage == "boss":
-			boss_seen = true
-		for en in get_tree().get_nodes_in_group("enemies"):
-			if is_instance_valid(en) and not en.dead:
-				en.take_hit({"damage": 99999.0})
-		await get_tree().physics_frame
-	check(director.wave == 4 and waves_seen.has(4), "all four waves run (reached wave %d)" % director.wave)
-	check(boss_seen, "Big Mo appears")
-	check(int(game.stats["kos"]) >= 40, "enemies knocked out (%d)" % int(game.stats["kos"]))
-	await _frames(5)
-	check(repair.active, "repair phase starts after the boss")
-	check(repair.jobs.size() >= 2, "repair jobs are listed (%d)" % repair.jobs.size())
+	# Patrol: no waves. The district starts calm and events erupt now and then.
+	check(director.stage == "patrol", "the district starts on patrol (%s)" % director.stage)
+	director.threat = 0.0
+	var only_small := true
+	for k in 20:
+		if director._roll_event() != "mugging":
+			only_small = false
+	check(only_small, "a calm district only rolls small trouble")
+	director.threat = 100.0
+	var kinds := {}
+	for k in 200:
+		kinds[director._roll_event()] = true
+	check(kinds.has("raid") and kinds.has("boss") and kinds.has("titan"), "a high-threat district can roll raids, Big Mo and titans")
+	director.threat = 20.0
+	for kind in ["mugging", "raid", "boss"]:
+		director.begin_event(kind)
+		check(director.stage in ["event", "boss"] and director.event_kind == kind, "a %s erupts" % kind)
+		var guard := 0
+		while director.stage != "cleanup" and guard < 1500:
+			guard += 1
+			director._spawn_t = 0.0
+			for en in get_tree().get_nodes_in_group("enemies"):
+				if is_instance_valid(en) and not en.dead:
+					en.take_hit({"damage": 99999.0})
+			await get_tree().physics_frame
+		check(director.stage == "cleanup", "beating the %s clears it (%s)" % [kind, director.stage])
+		director._stage_t = 0.0
+		await _frames(3)
+		check(director.stage == "patrol", "then it's back to patrol")
+	check(int(game.stats["kos"]) >= 10, "enemies knocked out (%d)" % int(game.stats["kos"]))
+	var threat_before := director.threat
+	director.begin_event("mugging")
+	director._event_t = director.MUGGING_TIME + 1.0
+	await _frames(3)
+	check(director.stage == "cleanup" and director.threat > threat_before, "ignore a mugging and they get away (threat rises)")
+	director._stage_t = 0.0
+	await _frames(3)
+	for en in get_tree().get_nodes_in_group("enemies"):
+		if is_instance_valid(en):
+			en.queue_free()
+
+	# City jobs: damage turns into work, and new jobs crop up.
+	var repair: CityJobs = main.jobs
+	repair.scan()
+	check(repair.jobs.size() >= 2, "city jobs are listed (%d)" % repair.jobs.size())
 
 	# Repair: stand at the collapsed building and hold E until a floor is rebuilt.
 	var job: Dictionary = {}
@@ -122,11 +143,10 @@ func _run() -> void:
 	hero.velocity = Vector3.ZERO
 	Input.action_press("interact")
 	await _frames(200)
-	print("  info: downed=%s dist=%.2f hold=%.2f current=%s" % [hero.downed, hero.global_position.distance_to(job["pos"]), repair._hold, repair._current.get("type", "none")])
 	Input.action_release("interact")
 	check(b.intact_floors() >= 1, "holding E rebuilds floors (%d back)" % b.intact_floors())
 	check(int(game.stats["xp"]) > xp_before, "repair work earns XP")
-	var fixed_before := int(game.stats.get("props_fixed", 0))
+	repair.scan()
 	for j in repair.jobs.duplicate():
 		if j["type"] == "cleanup" and int(j["node"]) == prop.block:
 			hero.global_position = j["pos"] + Vector3.UP * 0.5
@@ -134,9 +154,24 @@ func _run() -> void:
 			await _frames(260)
 			Input.action_release("interact")
 	check(not prop.broken, "the block clean-up restores the broken %s" % prop.kind)
-	repair.finish()
+	# Ambient jobs: a building fire and a hurt resident.
+	repair.spawn_ambient("fire")
+	var fire: Dictionary = {}
+	for j in repair.jobs:
+		if j["type"] == "fire":
+			fire = j
+	check(not fire.is_empty() and (fire["node"] as FloorChunk).burning, "a building catches fire (a job)")
+	hero.global_position = fire["pos"] + Vector3.UP * 0.5
+	Input.action_press("interact")
+	await _frames(280)
+	Input.action_release("interact")
+	check(not (fire["node"] as FloorChunk).burning, "holding E puts the fire out")
+	repair.spawn_ambient("help")
+	var helps := repair.jobs.filter(func(j: Dictionary) -> bool: return j["type"] == "help")
+	check(not helps.is_empty(), "a hurt resident needs help (a job)")
+	main.hud.show_debrief()
 	await _frames(5)
-	check(main.hud._debrief.visible, "debrief opens after the repair phase")
+	check(main.hud._debrief.visible, "the patrol report opens")
 	get_tree().paused = false
 
 	# Titans: one rises, takes hits from powers, flattens buildings and goes down.

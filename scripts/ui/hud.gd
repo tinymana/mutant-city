@@ -22,6 +22,7 @@ var _prompt: Label
 var _prompt_bar: ProgressBar
 var _repair_box: PanelContainer
 var _repair_label: Label
+var _jobs_t := 0.0
 var _ko: Label
 var _big: Label
 var _hurt: ColorRect
@@ -76,14 +77,9 @@ func bind(m: Node) -> void:
 	d.boss_spawned.connect(func(b: Enemy) -> void:
 		_boss = b
 		_event_bar.add_theme_stylebox_override("fill", _fill_style(UIKit.RED)))
-	var r: RepairPhase = m.repair
-	r.started.connect(func(_t: int) -> void:
-		_repair_box.visible = true
-		_event_bar.add_theme_stylebox_override("fill", _fill_style(Color(0.35, 0.85, 0.45)))
-		_set_event("REPAIR PHASE", "Rebuild, rescue, clear and serve for XP")
-		show_caption("Now help the city back on its feet!"))
-	r.progress.connect(_on_repair_progress)
-	r.prompt.connect(_on_prompt)
+	var j: CityJobs = m.jobs
+	j.prompt.connect(_on_prompt)
+	_repair_box.visible = true
 	Game.xp_changed.connect(_on_xp)
 	Game.leveled_up.connect(_on_level_up)
 	_on_health(hero.hp, hero.max_hp)
@@ -119,6 +115,16 @@ func _process(delta: float) -> void:
 		_set_cooldown(_slots[3], mf)
 	if _boss and is_instance_valid(_boss) and not _boss.dead:
 		_event_bar.value = _boss.hp / _boss.max_hp
+	if main and main.director.stage == "patrol":
+		# On patrol the bar shows the district's threat level.
+		var th: float = main.director.threat
+		_event_bar.value = th / 100.0
+		_event_bar.add_theme_stylebox_override("fill", _fill_style(Color(0.35, 0.85, 0.45).lerp(UIKit.RED, th / 100.0)))
+		_event_sub.text = "Threat: %s · R: radio" % ("LOW" if th < 30.0 else ("RISING" if th < 60.0 else "HIGH"))
+	_jobs_t -= delta
+	if main and _jobs_t <= 0.0:
+		_jobs_t = 0.25
+		_update_jobs()
 	_crosshair.visible = not get_tree().paused and not _debrief.visible
 
 
@@ -314,13 +320,18 @@ func _build_pause(root: Control) -> Control:
 	var help := UIKit.label(
 		"WASD move · Mouse look · Space jump · Shift sprint\n" +
 		"Left click basic power · Right click heavy · Q area power\n" +
-		"F movement power · E interact (hold) · Enter end repair phase\n" +
+		"F movement power · E interact (hold) · R radio (find trouble)\n" +
 		"Esc pause · Controller supported", 20, UIKit.INK, false)
 	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(help)
 	var resume := UIKit.button("RESUME")
 	resume.pressed.connect(toggle_pause)
 	v.add_child(resume)
+	var end := UIKit.button("END PATROL", UIKit.GOLD)
+	end.pressed.connect(func() -> void:
+		toggle_pause()
+		show_debrief())
+	v.add_child(end)
 	var menu := UIKit.button("MAIN MENU", Color(1, 1, 1))
 	menu.pressed.connect(_to_menu)
 	v.add_child(menu)
@@ -355,11 +366,9 @@ func _set_event(title: String, sub: String) -> void:
 func _on_stage(stage: String, title: String, sub: String) -> void:
 	_set_event(title, sub)
 	match stage:
-		"wave":
+		"event":
 			_event_bar.value = 0.0
-			_pop(title)
-		"breather":
-			_event_bar.value = 1.0
+			_event_bar.add_theme_stylebox_override("fill", _fill_style(UIKit.RED))
 			_pop(title)
 		"boss":
 			_pop("BIG MO!")
@@ -368,7 +377,8 @@ func _on_stage(stage: String, title: String, sub: String) -> void:
 			_event_bar.add_theme_stylebox_override("fill", _fill_style(UIKit.RED))
 			_pop(title + "!")
 		"cleanup":
-			_pop("KNOCKOUT!")
+			_event_bar.value = 1.0
+			_pop(title)
 
 
 func show_caption(text: String) -> void:
@@ -460,6 +470,34 @@ func _offer_travel_power() -> void:
 	first.grab_focus()
 
 
+## The job tracker: the nearest few city jobs with distance and direction, plus any event.
+func _update_jobs() -> void:
+	var lines: Array[String] = []
+	var d: ThreatDirector = main.director
+	var ev := d.event_position()
+	if ev != Vector3.ZERO:
+		lines.append("⚠ %s  %s" % [_event_title.text, _direction(ev)])
+	var near: Array[Dictionary] = main.jobs.nearest(3)
+	for jb in near:
+		lines.append("%s  %s" % [CityJobs.title(jb["type"], int(jb["steps"])), _direction(jb["pos"])])
+	if near.is_empty() and ev == Vector3.ZERO:
+		lines.append("All quiet. Explore, or press R.")
+	_repair_label.text = "CITY JOBS (%d)\n%s" % [main.jobs.jobs.size(), "\n".join(lines)]
+
+
+func _direction(p: Vector3) -> String:
+	var to := p - hero.global_position
+	to.y = 0.0
+	var dist := int(to.length())
+	if dist < 6:
+		return "HERE"
+	var cam_fwd := -hero.camera.global_transform.basis.z
+	var ang := wrapf(atan2(to.x, to.z) - atan2(cam_fwd.x, cam_fwd.z), -PI, PI)
+	var arrows := ["↑", "↖", "←", "↙", "↓", "↘", "→", "↗"]
+	var idx := int(round(ang / (PI / 4.0))) % 8
+	return "%d m %s" % [dist, arrows[(idx + 8) % 8]]
+
+
 func _on_repair_progress(done: int, total: int, time_left: float) -> void:
 	_event_bar.value = float(done) / maxf(1.0, total)
 	var t := maxi(0, int(ceil(time_left)))
@@ -493,11 +531,10 @@ func show_debrief() -> void:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 10)
 	box.add_child(v)
-	var title := UIKit.outlined("ISSUE COMPLETE!", 84)
+	var title := UIKit.outlined("PATROL REPORT", 84)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(title)
 	var s := Game.stats
-	var restored := int(100.0 * main.repair.restored_fraction())
 	var lines := [
 		["Red Hand K.O.s", str(s.get("kos", 0))],
 		["Damage dealt", str(s.get("damage", 0))],
@@ -506,8 +543,12 @@ func show_debrief() -> void:
 		["Wrecks cleared", str(s.get("cleared", 0))],
 		["Street fixes", str(s.get("props_fixed", 0))],
 		["Residents rescued", str(s.get("rescued", 0))],
+		["Residents helped", str(s.get("helped", 0))],
+		["Fires put out", str(s.get("fires_out", 0))],
 		["Shelter visits", str(s.get("served", 0))],
-		["City restored", "%d%%" % restored],
+		["City jobs done", str(main.jobs.done_count)],
+		["Titans downed", str(s.get("titan_kills", 0))],
+		["Eaten by titans", str(s.get("eaten", 0))],
 		["XP earned", "+%d" % s.get("xp", 0)],
 		["Hero level", "LV %d" % Game.level],
 	]
@@ -523,15 +564,18 @@ func show_debrief() -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 14)
 	v.add_child(row)
-	var next := UIKit.button("NEXT DISTRICT")
+	var next := UIKit.button("CITY MAP")
 	next.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	next.pressed.connect(func() -> void:
-		Game.new_district()
-		_restart())
+		get_tree().paused = false
+		get_tree().change_scene_to_file("res://scenes/city_map.tscn"))
 	row.add_child(next)
-	var again := UIKit.button("REPLAY", Color(1, 1, 1))
+	var again := UIKit.button("KEEP PATROLLING", Color(1, 1, 1))
 	again.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	again.pressed.connect(_restart)
+	again.pressed.connect(func() -> void:
+		_debrief.visible = false
+		get_tree().paused = false
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED)
 	row.add_child(again)
 	var menu := UIKit.button("MENU", Color(1, 1, 1))
 	menu.size_flags_horizontal = Control.SIZE_EXPAND_FILL

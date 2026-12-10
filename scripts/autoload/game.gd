@@ -207,7 +207,7 @@ func _setup_input() -> void:
 	_keys("movement_power", [KEY_F])
 	_keys("power_area", [KEY_Q])
 	_keys("interact", [KEY_E])
-	_keys("finish_repair", [KEY_ENTER, KEY_KP_ENTER])
+	_keys("radio", [KEY_R])
 	_keys("pause", [KEY_ESCAPE, KEY_P])
 	_mouse("attack", MOUSE_BUTTON_LEFT)
 	_mouse("heavy", MOUSE_BUTTON_RIGHT)
@@ -226,7 +226,7 @@ func _setup_input() -> void:
 	_button("sprint", JOY_BUTTON_LEFT_STICK)
 	_button("descend", JOY_BUTTON_B)
 	_button("pause", JOY_BUTTON_START)
-	_button("finish_repair", JOY_BUTTON_Y)
+	_button("radio", JOY_BUTTON_Y)
 
 
 func _ensure(action: String) -> void:

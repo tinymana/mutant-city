@@ -1,101 +1,157 @@
 class_name ThreatDirector
 extends Node
-## Rolls the fight, the way Left 4 Dead's AI Director paces a level: four escalating Red Hand
-## waves at hot spots around the hero, breathers between them, then the boss, Big Mo.
-## Tension builds through waves, peaks with the boss, then releases into the repair phase.
+## Runs the district's trouble. Most of the time the hero is on patrol: helping, repairing,
+## keeping the city on its feet. Every so often something erupts, rolled from the district's
+## threat level: a mugging (common), a Red Hand raid, Big Mo himself (rare), or a titan
+## attack (very rare). Open jobs left undone and fights that end badly raise the threat,
+## so a neglected district gets more dangerous; finished jobs and won fights calm it down.
 
 signal stage_changed(stage: String, title: String, subtitle: String)
 signal progress_changed(done: int, total: int)
 signal caption(text: String)
 signal boss_spawned(boss: Enemy)
-signal fight_over
+signal event_started(kind: String)
+signal event_ended(kind: String, won: bool)
 
-const WAVES := [
-	{"title": "Red Hand raid", "units": {"thug": 6}},
-	{"title": "They brought guns", "units": {"thug": 6, "gunner": 3}},
-	{"title": "A brute joins the fight", "units": {"thug": 7, "gunner": 3, "brute": 1}},
-	{"title": "All-out gang war", "units": {"thug": 7, "gunner": 4, "brute": 2}},
-]
+## kind: [title, subtitle, base weight, minimum threat, units]
+const EVENTS := {
+	"mugging": ["MUGGING!", "A resident is being robbed", 50.0, 0.0, {"thug": 2}],
+	"raid": ["RED HAND RAID", "The gang is hitting a block", 30.0, 15.0, {"thug": 5, "gunner": 2}],
+	"boss": ["BIG MO", "The Red Hand boss is in town", 9.0, 40.0, {"thug": 3}],
+	"titan": ["TITAN ATTACK", "Something huge is rising", 4.0, 55.0, {}],
+}
+## How long a mugging waits for a hero before the muggers get away.
+const MUGGING_TIME := 60.0
 
 var hero: Hero
 var district: District
+var jobs: CityJobs
 var stage := "idle"
-var wave := 0
+var event_kind := ""
 var threat := 15.0
 var boss: Enemy
+var titan: Titan
 var _queue: Array[String] = []
 var _alive: Array[Enemy] = []
-var titan: Titan
 var _total := 0
 var _done := 0
 var _spawn_t := 0.0
 var _stage_t := 0.0
+var _next_event := 45.0
+var _event_t := 0.0
 var _hot_spot := Vector3.ZERO
+var _beacon: Node3D
+var _victim: Civilian
 
 
 func _ready() -> void:
 	add_to_group("director")
 
 
+## Patrol begins: no fight, just a district that needs a hero.
 func start() -> void:
-	stage = "intro"
-	_stage_t = 3.0
-	stage_changed.emit("intro", district.district_name.to_upper(), "Red Hand gang activity reported")
-	caption.emit("Meanwhile, in %s…" % district.district_name)
+	stage = "patrol"
+	_next_event = randf_range(35.0, 60.0)
+	stage_changed.emit("patrol", "PATROL · " + district.district_name.to_upper(), "Help out and keep an ear on the radio")
+	caption.emit("Meanwhile, in %s… The city needs a hero." % district.district_name)
 
 
 func _process(delta: float) -> void:
 	match stage:
-		"intro":
-			_stage_t -= delta
-			if _stage_t <= 0.0:
-				_begin_wave(1)
-		"wave":
+		"patrol":
+			# Undone work slowly raises the threat.
+			var open := jobs.jobs.size() if jobs else 0
+			threat = clampf(threat + delta * (open * 0.03 - 0.05), 0.0, 100.0)
+			_next_event -= delta * (1.0 + threat / 100.0)
+			if Input.is_action_just_pressed("radio"):
+				_next_event = minf(_next_event, 2.0)
+				caption.emit("Radio: checking the police scanner…")
+			if _next_event <= 0.0:
+				begin_event(_roll_event())
+		"event":
+			_event_t += delta
 			_trickle(delta)
-			if _queue.is_empty() and _alive.is_empty():
-				_wave_cleared()
-		"breather":
-			_stage_t -= delta
-			if _stage_t <= 0.0:
-				if wave < WAVES.size():
-					_begin_wave(wave + 1)
-				else:
-					_begin_boss()
+			if event_kind == "mugging" and _event_t > MUGGING_TIME and _done == 0:
+				_end_event(false)
+			elif _queue.is_empty() and _alive.is_empty():
+				_end_event(true)
 		"boss", "titan":
 			pass
 		"cleanup":
 			_stage_t -= delta
 			if _stage_t <= 0.0:
-				stage = "done"
-				fight_over.emit()
+				_back_to_patrol()
 
 
-func _begin_wave(n: int) -> void:
-	wave = n
-	stage = "wave"
-	var w: Dictionary = WAVES[n - 1]
+## Rolls what erupts next. Bigger events only become possible as the threat climbs.
+func _roll_event() -> String:
+	var total := 0.0
+	var weights := {}
+	for k in EVENTS:
+		var e: Array = EVENTS[k]
+		if threat < float(e[3]):
+			continue
+		var w := float(e[2]) * (1.0 + threat / 50.0 * (0.0 if k == "mugging" else 1.0))
+		weights[k] = w
+		total += w
+	var r := randf() * total
+	for k in weights:
+		r -= weights[k]
+		if r <= 0.0:
+			return k
+	return "mugging"
+
+
+func begin_event(kind: String) -> void:
+	if kind == "titan":
+		start_titan()
+		event_started.emit("titan")
+		return
+	var e: Array = EVENTS[kind]
+	event_kind = kind
+	stage = "event" if kind != "boss" else "boss"
+	_event_t = 0.0
 	_queue.clear()
-	for k in w["units"]:
-		for i in int(w["units"][k]):
+	var units: Dictionary = e[4].duplicate()
+	if kind == "raid" and threat > 50.0:
+		units["brute"] = 1
+	for k in units:
+		for i in int(units[k]):
 			_queue.append(k)
 	_queue.shuffle()
-	_total = _queue.size()
+	_total = _queue.size() + (1 if kind == "boss" else 0)
 	_done = 0
-	_spawn_t = 0.5
-	threat = minf(100.0, threat + 15.0)
-	_hot_spot = _pick_hot_spot(18.0, 55.0)
+	_spawn_t = 0.3
+	_hot_spot = _pick_hot_spot(25.0, 70.0)
+	_place_beacon(_hot_spot)
 	district.panic(_hot_spot, 35.0)
-	stage_changed.emit("wave", "WAVE %d OF %d" % [n, WAVES.size()], w["title"])
+	if kind == "mugging":
+		_victim = Civilian.new()
+		district.add_child(_victim)
+		_victim.global_position = _hot_spot + Vector3(1.5, 0.4, 0)
+		_victim.setup(district.rng, true, district.style.get("outfits", []))
+		_victim.set_hurt()
+		district.civilians.append(_victim)
+		caption.emit("Radio: a mugging in progress! Follow the red beam!")
+	elif kind == "raid":
+		caption.emit("Radio: Red Hand gang hitting a block! Get over there!")
+	elif kind == "boss":
+		boss = _spawn("boss", _hot_spot)
+		boss.phase_changed.connect(func(_p: int) -> void:
+			caption.emit("Big Mo is furious! Watch for flying cars!")
+			stage_changed.emit("boss", "BIG MO", "Phase 2: enraged"))
+		caption.emit("It's Big Mo! Dodge the charge, then hit hard!")
+		boss_spawned.emit(boss)
+	stage_changed.emit(stage, e[0], e[1])
 	progress_changed.emit(0, _total)
-	caption.emit(["Here they come!", "More of 'em! Heads up!", "A brute! Hit it from the side!", "The whole gang's here!"][n - 1])
+	event_started.emit(kind)
 
 
 func _trickle(delta: float) -> void:
 	_spawn_t -= delta
-	var cap := 7 + wave
-	if _spawn_t > 0.0 or _queue.is_empty() or _alive.size() >= cap:
+	if _spawn_t > 0.0 or _queue.is_empty() or _alive.size() >= 8:
 		return
-	_spawn_t = 0.55
+	_spawn_t = 0.45
 	_spawn(_queue.pop_back(), _hot_spot)
 
 
@@ -103,7 +159,7 @@ func _spawn(kind: String, around: Vector3) -> Enemy:
 	var e := Enemy.new()
 	e.setup(kind, hero, district, 1.0 + (Game.level - 1) * 0.1)
 	get_parent().add_child(e)
-	var off := Vector3(randf_range(-7, 7), 0, randf_range(-7, 7))
+	var off := Vector3(randf_range(-6, 6), 0, randf_range(-6, 6))
 	e.global_position = around + off + Vector3.UP * 0.5
 	e.died.connect(_on_enemy_died)
 	_alive.append(e)
@@ -116,45 +172,82 @@ func _on_enemy_died(e: Enemy) -> void:
 	if e == boss:
 		_boss_down()
 		return
-	if stage == "wave":
+	if stage == "event" or stage == "boss":
 		_done += 1
 		progress_changed.emit(_done, _total)
-	threat = maxf(0.0, threat - 1.0)
 
 
-func _wave_cleared() -> void:
-	stage = "breather"
-	_stage_t = 6.0
-	var bonus := Game.add_xp(15 * wave)
-	caption.emit("Wave cleared! +%d XP" % bonus)
-	stage_changed.emit("breather", "WAVE CLEARED!", "Catch your breath…" if wave < WAVES.size() else "Something big is coming…")
-	if hero:
-		hero.heal(hero.max_hp * 0.35)
+func _end_event(won: bool) -> void:
+	var e: Array = EVENTS[event_kind]
+	stage = "cleanup"
+	_stage_t = 4.0
+	_remove_beacon()
+	if won:
+		var xp := {"mugging": 20, "raid": 60}.get(event_kind, 40) as int
+		var bonus := Game.add_xp(xp)
+		threat = maxf(0.0, threat - (10.0 if event_kind == "mugging" else 25.0))
+		caption.emit("%s handled! +%d XP" % [String(e[0]).capitalize().replace("!", ""), bonus])
+		stage_changed.emit("cleanup", "CLEARED!", "Back to patrol")
+		if is_instance_valid(_victim) and not _victim.saved:
+			_victim.rescue()
+	else:
+		threat = minf(100.0, threat + 12.0)
+		caption.emit("Too slow… the muggers got away.")
+		stage_changed.emit("cleanup", "THEY GOT AWAY", "The city noticed")
+		for en in _alive.duplicate():
+			if is_instance_valid(en):
+				en.queue_free()
+		_alive.clear()
+	event_ended.emit(event_kind, won)
+	_victim = null
 
 
-func _begin_boss() -> void:
-	stage = "boss"
-	var spot := _pick_hot_spot(35.0, 80.0)
-	boss = _spawn("boss", spot)
-	boss.phase_changed.connect(func(_p: int) -> void:
-		caption.emit("Big Mo is furious! Watch for flying cars!")
-		stage_changed.emit("boss", "BIG MO", "Phase 2: enraged"))
-	for i in 3:
-		_spawn("thug", spot)
-	district.panic(spot, 45.0)
-	threat = 100.0
-	stage_changed.emit("boss", "BIG MO", "Red Hand boss")
-	caption.emit("It's Big Mo! Dodge the charge, then hit hard!")
-	boss_spawned.emit(boss)
+func _back_to_patrol() -> void:
+	stage = "patrol"
+	event_kind = ""
+	_next_event = randf_range(70.0, 140.0)
+	stage_changed.emit("patrol", "PATROL · " + district.district_name.to_upper(), "Help out and keep an ear on the radio")
 
 
-## A titan attack instead of the gang: the next titan in the roster rises at the far edge
-## of the district and heads for the hero.
+func _place_beacon(at: Vector3) -> void:
+	_remove_beacon()
+	_beacon = Node3D.new()
+	district.add_child(_beacon)
+	_beacon.global_position = at
+	var beam := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 1.2
+	cm.bottom_radius = 1.2
+	cm.height = 80.0
+	cm.radial_segments = 12
+	beam.mesh = cm
+	beam.material_override = Comic.glow_material(Color(1.0, 0.15, 0.1, 0.35))
+	beam.position.y = 40.0
+	_beacon.add_child(beam)
+
+
+func _remove_beacon() -> void:
+	if is_instance_valid(_beacon):
+		_beacon.queue_free()
+	_beacon = null
+
+
+## Where the current event is, for the HUD (zero when there is none).
+func event_position() -> Vector3:
+	if stage == "titan" and is_instance_valid(titan):
+		return titan.global_position
+	if stage in ["event", "boss"]:
+		return _hot_spot
+	return Vector3.ZERO
+
+
+## A titan rises (from the roster rotation) at the far edge of the district.
 func start_titan(titan_id := "") -> void:
 	if titan_id == "":
 		titan_id = TitanRoster.next_id()
 	var data: Dictionary = TitanRoster.TITANS[titan_id]
 	stage = "titan"
+	event_kind = "titan"
 	titan = TitanRoster.create(titan_id)
 	titan.hero = hero
 	titan.district = district
@@ -185,11 +278,12 @@ func _far_spot() -> Vector3:
 
 func _titan_down(t: Titan) -> void:
 	stage = "cleanup"
-	_stage_t = 8.0
+	_stage_t = 10.0
 	threat = 10.0
 	var bonus := Game.add_xp(int(t.info.get("xp", 500)))
 	caption.emit("%s is down! +%d XP" % [t.info["name"], bonus])
 	stage_changed.emit("cleanup", "%s IS DOWN!" % t.info["name"], "The whole city saw that")
+	event_ended.emit("titan", true)
 
 
 func boss_summon(at: Vector3) -> void:
@@ -202,14 +296,16 @@ func boss_summon(at: Vector3) -> void:
 
 func _boss_down() -> void:
 	stage = "cleanup"
-	_stage_t = 3.0
+	_stage_t = 5.0
 	threat = 10.0
+	_remove_beacon()
 	var bonus := Game.add_xp(100)
 	caption.emit("Big Mo is down! +%d XP" % bonus)
 	stage_changed.emit("cleanup", "BIG MO IS DOWN!", "%s is safe… for now" % district.district_name)
 	for e in _alive.duplicate():
 		if is_instance_valid(e):
 			e.take_hit({"damage": 9999.0})
+	event_ended.emit("boss", true)
 
 
 func _pick_hot_spot(min_d: float, max_d: float) -> Vector3:
