@@ -17,6 +17,8 @@ var _rubble_mesh: MeshInstance3D
 var _rubble_shape: BoxShape3D
 var _rubble_amount := 0
 var _rest_y: Array[float] = []
+var _collapse_gen := 0
+var _rubble_shown := 0
 var _roof: Node3D
 
 
@@ -205,8 +207,9 @@ func _build_rubble() -> void:
 
 
 func _update_rubble() -> void:
-	var h := clampf(0.6 + _rubble_amount * 0.45, 0.0, 3.2)
-	var on := _rubble_amount > 0
+	var amount := mini(_rubble_shown, _rubble_amount)
+	var h := clampf(0.6 + amount * 0.45, 0.0, 3.2)
+	var on := amount > 0
 	_rubble.visible = on
 	for c in _rubble.get_children():
 		if c is CollisionShape3D:
@@ -214,7 +217,7 @@ func _update_rubble() -> void:
 	_rubble_shape.size = Vector3(footprint.x + 2.0, h, footprint.y + 2.0)
 	_rubble.position.y = h * 0.5
 	_rubble_mesh.scale = Vector3(footprint.x + 2.0, h, footprint.y + 2.0)
-	_rubble_mesh.rotation.y = 0.04 * _rubble_amount
+	_rubble_mesh.rotation.y = 0.04 * amount
 
 
 func intact_floors() -> int:
@@ -235,38 +238,108 @@ func damage_floor(i: int, dmg: float, point: Vector3) -> void:
 	changed.emit()
 
 
+## Seconds between floors in a collapse: the stack pancakes down one floor at a time.
+const COLLAPSE_STEP := 0.55
+
+
+## Everything from floor i up is doomed. The floors go one at a time from the bottom:
+## each crumbles into dust and the stack above (roof included) drops into its place.
 func collapse_from(i: int, point: Vector3) -> void:
 	var lost := 0
 	for k in range(i, floors.size()):
 		var f := floors[k]
-		if f.state >= 3 and not f.visible:
+		if f.get_meta("doomed", false) or not f.visible:
 			continue
+		f.set_meta("doomed", true)
 		lost += 1
 		f.state = 3
 		f.hp = 0.0
+	if lost == 0:
+		return
+	_rubble_amount += lost
+	Game.bump("floors_lost", lost)
+	floors_lost.emit(lost)
+	Comic.sfx(get_tree(), point + Vector3.UP * 2.0, ["KRAKOOM!", "CRUNCH!", "KRASH!"].pick_random(), Color(1.0, 0.6, 0.15), 160)
+	_collapse_gen += 1
+	_cascade(_collapse_gen)
+
+
+func _cascade(gen: int) -> void:
+	var shown_rubble := _rubble_shown
+	while true:
+		if gen != _collapse_gen or not is_inside_tree():
+			return
+		# The lowest doomed floor still standing crumbles.
+		var j := -1
+		for k in floors.size():
+			if floors[k].state >= 3 and floors[k].visible:
+				j = k
+				break
+		if j < 0:
+			break
+		var f := floors[j]
 		for c in f.get_children():
 			if c is CollisionShape3D:
 				(c as CollisionShape3D).set_deferred("disabled", true)
-		var drop := f.position.y - FLOOR_H * 0.4
+		var dust := f.global_position + Vector3.UP * FLOOR_H * 0.5
+		Comic.burst(get_tree(), dust, base_color.darkened(0.3), 18, 7.0, 0.7, 0.9)
+		Comic.burst(get_tree(), dust, Color(0.55, 0.5, 0.6), 12, 4.0, 1.1, 1.2)
+		if randf() < 0.45:
+			Comic.sfx(get_tree(), dust + Vector3.UP * 2.0, ["KRAK!", "CRUNCH!", "RRUMBLE…", "KRASH!"].pick_random(), Color(1.0, 0.65, 0.2), 110)
 		var tw := f.create_tween()
-		tw.tween_property(f, "position:y", f.position.y - drop, 0.45 + 0.05 * (k - i)).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
-		tw.parallel().tween_property(f, "rotation", Vector3(randf_range(-0.3, 0.3), randf_range(-0.2, 0.2), randf_range(-0.3, 0.3)), 0.5)
-		tw.tween_callback(_finish_fall.bind(f, k))
-	_roof.visible = false
-	if lost > 0:
-		Comic.sfx(get_tree(), point + Vector3.UP * 2.0, ["KRAKOOM!", "CRUNCH!", "KRASH!"].pick_random(), Color(1.0, 0.6, 0.15), 160)
-		Comic.burst(get_tree(), global_position + Vector3.UP * 2.0, base_color.darkened(0.3), 40, 12.0, 0.9, 1.1)
-		Comic.burst(get_tree(), global_position + Vector3.UP * 1.0, Color(0.55, 0.5, 0.6), 30, 6.0, 1.4, 1.5)
-		_rubble_amount += lost
+		tw.tween_property(f, "scale", Vector3(1.04, 0.05, 1.04), COLLAPSE_STEP * 0.6).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+		tw.tween_callback(_finish_fall.bind(f, j))
+		# Everything above sinks one floor, wobbling a little more each time.
+		var above: Array[Node3D] = []
+		for k in range(j + 1, floors.size()):
+			if floors[k].visible:
+				above.append(floors[k])
+		if _roof.visible:
+			above.append(_roof)
+		var tilt := Vector3(randf_range(-0.025, 0.025), 0.0, randf_range(-0.025, 0.025))
+		for n in above:
+			var st := n.create_tween()
+			st.tween_property(n, "position:y", n.position.y - FLOOR_H, COLLAPSE_STEP * 0.85).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+			st.parallel().tween_property(n, "rotation", n.rotation + tilt, COLLAPSE_STEP * 0.85)
+		shown_rubble += 1
+		_rubble_shown = mini(shown_rubble, _rubble_amount)
 		_update_rubble()
-		Game.bump("floors_lost", lost)
-		floors_lost.emit(lost)
+		await get_tree().create_timer(COLLAPSE_STEP).timeout
+	if gen == _collapse_gen and intact_floors() < floors.size() and _top_gone():
+		_roof.visible = false
+	_rubble_shown = _rubble_amount
+	_update_rubble()
+
+
+func _top_gone() -> bool:
+	return floors[floors.size() - 1].state >= 3
+
+
+## Ends any collapse in progress at once (before repairs move floors around).
+func _settle() -> void:
+	_collapse_gen += 1
+	for k in floors.size():
+		var f := floors[k]
+		if f.state >= 3:
+			_finish_fall(f, k)
+		else:
+			f.position.y = _rest_y[k]
+			f.rotation = Vector3.ZERO
+	if _top_gone():
+		_roof.visible = false
+	_roof.position.y = FLOOR_H * floors.size()
+	_roof.rotation = Vector3.ZERO
+	_rubble_shown = _rubble_amount
 
 
 func _finish_fall(f: FloorChunk, k: int) -> void:
 	f.visible = false
+	f.scale = Vector3.ONE
 	f.position.y = _rest_y[k]
 	f.rotation = Vector3.ZERO
+	for c in f.get_children():
+		if c is CollisionShape3D:
+			(c as CollisionShape3D).set_deferred("disabled", true)
 
 
 func needs_repair() -> bool:
@@ -286,10 +359,12 @@ func damage_fraction() -> float:
 ## Rebuilds the lowest destroyed floor, or patches the most damaged one.
 ## Returns "rebuilt", "patched" or "" when nothing is left to fix.
 func repair_step() -> String:
+	_settle()
 	for k in floors.size():
 		var f := floors[k]
 		if f.state >= 3:
 			f.set_destroyed(false)
+			f.set_meta("doomed", false)
 			f.position.y = _rest_y[k]
 			f.rotation = Vector3.ZERO
 			f.scale = Vector3(1.0, 0.05, 1.0)
@@ -299,6 +374,7 @@ func repair_step() -> String:
 			_update_rubble()
 			if intact_floors() == floors.size():
 				_roof.visible = true
+				_roof.position.y = FLOOR_H * floors.size()
 			Comic.burst(get_tree(), f.global_position, Color(1.0, 0.85, 0.2), 16, 5.0, 0.4, 0.6)
 			changed.emit()
 			return "rebuilt"
