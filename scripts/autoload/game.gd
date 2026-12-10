@@ -47,6 +47,8 @@ var stats: Dictionary = {}
 var district_seed := 0
 ## "street" = gang fight then Big Mo; "titan" = a titan attack (the roster rotates).
 var mode := "street"
+## Which district of the island to build (Island.DISTRICTS key).
+var district_style := "docks"
 var titan_index := 0
 
 

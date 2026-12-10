@@ -40,8 +40,8 @@ func _ready() -> void:
 func start() -> void:
 	stage = "intro"
 	_stage_t = 3.0
-	stage_changed.emit("intro", "THE DOCKS", "Red Hand gang activity reported")
-	caption.emit("Meanwhile, in the Docks…")
+	stage_changed.emit("intro", district.district_name.to_upper(), "Red Hand gang activity reported")
+	caption.emit("Meanwhile, in %s…" % district.district_name)
 
 
 func _process(delta: float) -> void:
@@ -206,7 +206,7 @@ func _boss_down() -> void:
 	threat = 10.0
 	var bonus := Game.add_xp(100)
 	caption.emit("Big Mo is down! +%d XP" % bonus)
-	stage_changed.emit("cleanup", "BIG MO IS DOWN!", "The Docks are safe… for now")
+	stage_changed.emit("cleanup", "BIG MO IS DOWN!", "%s is safe… for now" % district.district_name)
 	for e in _alive.duplicate():
 		if is_instance_valid(e):
 			e.take_hit({"damage": 9999.0})

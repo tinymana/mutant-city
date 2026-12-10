@@ -97,8 +97,10 @@ static func material(color: Color, outline := true, box := true, thickness := 0.
 
 
 ## A fresh (uncached) material, for things whose color changes, like damaged floors.
+## A shallow copy: it shares the compiled shaders and the outline pass, and only its own
+## parameters (the color) are separate. A deep copy would compile new shaders every time.
 static func unique_material(color: Color, box := true, thickness := 0.06) -> ShaderMaterial:
-	var m: ShaderMaterial = material(color, true, box, thickness).duplicate(true)
+	var m: ShaderMaterial = material(color, true, box, thickness).duplicate(false)
 	return m
 
 

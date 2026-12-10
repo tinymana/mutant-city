@@ -30,6 +30,9 @@ const PIECES := ["boots", "gloves", "belt", "shoulders", "cape"]
 
 var gender := "male"
 var look: Dictionary = {}
+## Keep every hair style and costume piece loaded (the character creator needs to swap
+## them). Off for everyone else, so unused pieces are dropped and cost nothing.
+var editable := false
 var mesh: MeshInstance3D
 var attachments := {}
 var skeleton: Skeleton3D
@@ -187,6 +190,12 @@ func _apply_attachments() -> void:
 		mi.visible = on
 		if on:
 			mi.material_override = Comic.material(color, true, false, 0.009)
+	if not editable:
+		for key in attachments.keys():
+			var mi: MeshInstance3D = attachments[key]
+			if not mi.visible:
+				mi.queue_free()
+				attachments.erase(key)
 
 
 func set_flash(on: bool, color := Color(0.9, 0.2, 0.2)) -> void:
@@ -306,7 +315,7 @@ static func _rc(rng: RandomNumberGenerator, list: Array) -> Variant:
 	return list[rng.randi_range(0, list.size() - 1)]
 
 
-static func random_civilian_look(rng: RandomNumberGenerator, gender := "male") -> Dictionary:
+static func random_civilian_look(rng: RandomNumberGenerator, gender := "male", outfits: Array = []) -> Dictionary:
 	var skin: Color = _rc(rng, SKIN_TONES)
 	var hair: Color = _rc(rng, HAIR)
 	var bright := Color.from_hsv(rng.randf(), rng.randf_range(0.35, 0.8), rng.randf_range(0.55, 0.95))
@@ -315,7 +324,7 @@ static func random_civilian_look(rng: RandomNumberGenerator, gender := "male") -
 	var dark := Color.from_hsv(rng.randf(), rng.randf_range(0.0, 0.25), rng.randf_range(0.08, 0.25))
 	var khaki := Color(0.72, 0.64, 0.46).lerp(muted, 0.25)
 	var shoes: Color = _rc(rng, [Color(0.1, 0.08, 0.07), Color(0.92, 0.92, 0.9), Color(0.4, 0.26, 0.14), bright.darkened(0.2)])
-	var outfit: String = _rc(rng, OUTFITS)
+	var outfit: String = _rc(rng, OUTFITS if outfits.is_empty() else outfits)
 	var c := {}
 	var pats := {}
 	var pieces := {}

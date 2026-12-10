@@ -1,8 +1,9 @@
 class_name District
 extends Node3D
-## Builds one procedurally generated district: a 5 x 2 grid of city blocks on a Manhattan
-## street grid by the harbor, with destructible buildings, parked cars, a plaza with a relief
-## shelter, residents, and a skyline beyond. The same seed always builds the same district.
+## Builds one procedurally generated district of the island: a 5 x 2 grid of city blocks
+## with destructible buildings, parked cars, a plaza with a relief shelter, residents and a
+## skyline beyond. A style from Island.DISTRICTS sets the look (heights, facades, glass,
+## signage, trees, lanterns, the harbor, who lives there). Same seed, same district.
 
 signal floors_lost(count: int)
 
@@ -28,11 +29,16 @@ var shelter_pos := Vector3.ZERO
 var half_size := Vector2.ZERO
 var total_floors := 0
 var district_name := "The Docks"
+var style_id := "docks"
+var style: Dictionary = {}
 var plaza_index := 7
 
 
-func generate(seed_value: int) -> void:
+func generate(seed_value: int, district_style := "docks") -> void:
 	rng.seed = seed_value
+	style_id = district_style
+	style = Island.style(district_style)
+	district_name = style["name"]
 	var inner_w := COLS * BLOCK + (COLS - 1) * STREET
 	var inner_d := ROWS * BLOCK + (ROWS - 1) * STREET
 	half_size = Vector2(inner_w * 0.5 + STREET, inner_d * 0.5 + STREET)
@@ -54,7 +60,10 @@ func generate(seed_value: int) -> void:
 			_block(c, block_centers.size() - 1 == plaza_index, block_centers.size() - 1)
 	_street_markings(street_x, street_z, inner_w, inner_d)
 	_parked_cars(street_x, street_z, inner_w, inner_d)
-	_harbor()
+	if style.get("lanterns", false):
+		_lanterns(street_x, street_z, inner_w, inner_d)
+	if style.get("harbor", false):
+		_harbor()
 	_skyline()
 	_bounds()
 	for b in buildings:
@@ -72,12 +81,17 @@ func _ground(inner_w: float, inner_d: float) -> void:
 	cs.shape = shape
 	cs.position.y = -0.5
 	ground.add_child(cs)
+	# The ground runs out under the distant skyline; by the harbor it stops at the water.
 	var mi := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
-	pm.size = Vector2(inner_w + STREET * 2 + 120, inner_d + STREET * 2 + 30)
+	var edge := inner_d * 0.5 + STREET
+	if style.get("harbor", false):
+		pm.size = Vector2(1400, 700)
+		mi.position = Vector3(0, 0, edge - 350.0)
+	else:
+		pm.size = Vector2(1400, 1400)
 	mi.mesh = pm
 	mi.material_override = Comic.material(Color(0.22, 0.2, 0.27), false)
-	mi.position = Vector3(0, 0, -15)
 	ground.add_child(mi)
 
 
@@ -100,24 +114,27 @@ func _block(c: Vector3, plaza: bool, index: int) -> void:
 	for sx in [-1.0, 1.0]:
 		for sz in [-1.0, 1.0]:
 			var lot := c + Vector3(sx * 8.5, 0.3, sz * 8.5)
-			if rng.randf() < 0.08:
+			if rng.randf() < float(style.get("trees", 0.08)):
 				_prop("tree", lot, rng.randf() * TAU, index)
 				continue
 			var b := Building.new()
 			add_child(b)
 			b.position = lot
-			var floors := rng.randi_range(3, 8)
-			if rng.randf() < 0.18:
-				floors = rng.randi_range(10, 13)
+			var fr: Vector2i = style.get("floors", Vector2i(3, 8))
+			var floors := rng.randi_range(fr.x, fr.y)
+			if rng.randf() < float(style.get("tall_chance", 0.18)):
+				var tr: Vector2i = style.get("tall_floors", Vector2i(10, 13))
+				floors = rng.randi_range(tr.x, tr.y)
 			var size := Vector2(rng.randf_range(11.0, 14.5), rng.randf_range(11.0, 14.5))
-			var window := Color(1.0, 0.86, 0.45) if rng.randf() < 0.7 else Color(0.6, 0.85, 1.0)
-			b.build(size, floors, FACADES[rng.randi_range(0, FACADES.size() - 1)], window, rng, Vector3(0, 0, sz))
+			var facades: Array = style.get("facades", FACADES)
+			var windows: Array = style.get("windows", [Color(1.0, 0.86, 0.45)])
+			b.build(size, floors, facades[rng.randi_range(0, facades.size() - 1)], windows[rng.randi_range(0, windows.size() - 1)], rng, Vector3(0, 0, sz), style)
 			buildings.append(b)
 	for k in 3:
 		var civ := Civilian.new()
 		add_child(civ)
 		civ.position = c + Vector3(rng.randf_range(-BLOCK * 0.45, BLOCK * 0.45), 0.35, (BLOCK * 0.5 - 1.2) * (1 if rng.randf() < 0.5 else -1))
-		civ.setup(rng)
+		civ.setup(rng, false, style.get("outfits", []))
 		civilians.append(civ)
 
 
@@ -187,6 +204,9 @@ func _street_furniture(c: Vector3, index: int, plaza: bool) -> void:
 		_prop("lamp", c + n * edge + Vector3(0, 0.3, 0), yaw, index)
 		if has_stop and si == stop_side:
 			_prop("busstop", c + n * (edge - 0.6) + along * 8.5 + Vector3(0, 0.3, 0), yaw, index)
+		if not plaza and rng.randf() < float(style.get("street_trees", 0.0)):
+			for t in [-9.0, 0.0, 9.0]:
+				_prop("tree", c + n * (edge - 0.4) + along * t + Vector3(0, 0.3, 0), rng.randf() * TAU, index)
 		var slots := [-11.5, -6.5, 4.5, 11.0] if not plaza else [-11.5, 11.0]
 		for t in slots:
 			if rng.randf() < 0.45:
@@ -269,6 +289,38 @@ func _harbor() -> void:
 	rail.name = "HarborRail"
 
 
+## Strings of paper lanterns hung across the streets (Old Quarter).
+func _lanterns(street_x: Array[float], street_z: Array[float], inner_w: float, inner_d: float) -> void:
+	var pieces: Array = []
+	var glows: Array = []
+	var colors := [Color(0.95, 0.2, 0.15), Color(1.0, 0.55, 0.15), Color(1.0, 0.8, 0.25)]
+	for x in street_x:
+		for k in 9:
+			var z := -inner_d * 0.5 + 6.0 + k * (inner_d - 12.0) / 8.0
+			_lantern_string(Vector3(x - STREET * 0.5, 0, z), Vector3(x + STREET * 0.5, 0, z), pieces, glows, colors)
+	for z in street_z:
+		for k in 16:
+			var x := -inner_w * 0.5 + 6.0 + k * (inner_w - 12.0) / 15.0
+			_lantern_string(Vector3(x, 0, z - STREET * 0.5), Vector3(x, 0, z + STREET * 0.5), pieces, glows, colors)
+	Comic.merged(self, pieces)
+	Comic.merged(self, glows)
+
+
+func _lantern_string(a: Vector3, b: Vector3, pieces: Array, glows: Array, colors: Array) -> void:
+	var h := rng.randf_range(7.5, 10.5)
+	var dir := (b - a)
+	var len := dir.length()
+	var along := dir / len
+	var size := Vector3(absf(along.x) * len + 0.05, 0.05, absf(along.z) * len + 0.05)
+	pieces.append({"size": size, "pos": (a + b) * 0.5 + Vector3(0, h + 0.35, 0), "color": Comic.INK})
+	var n := 5
+	for i in n:
+		var t := (i + 0.5) / n
+		var sag := sin(t * PI) * 0.7
+		var p := a.lerp(b, t) + Vector3(0, h - sag, 0)
+		glows.append({"size": Vector3(0.55, 0.7, 0.55), "pos": p, "color": colors[rng.randi_range(0, colors.size() - 1)], "glow": 0.9})
+
+
 func _skyline() -> void:
 	var colors := [Color(0.3, 0.24, 0.42), Color(0.36, 0.28, 0.48), Color(0.26, 0.22, 0.36)]
 	for k in 70:
@@ -284,6 +336,13 @@ func _skyline() -> void:
 		var h := rng.randf_range(25, 95)
 		var w := rng.randf_range(12, 26)
 		Comic.box(self, Vector3(w, h, w), colors[k % 3], p + Vector3(0, h * 0.5, 0), false)
+	# Without a harbor, the city carries on to the south too.
+	if not style.get("harbor", false):
+		for k in 30:
+			var p := Vector3(rng.randf_range(-half_size.x - 120, half_size.x + 120), 0, half_size.y + rng.randf_range(30, 150))
+			var h := rng.randf_range(20, 80)
+			var w := rng.randf_range(12, 26)
+			Comic.box(self, Vector3(w, h, w), colors[k % 3], p + Vector3(0, h * 0.5, 0), false)
 	# A spire on the horizon, Manhattan-style.
 	var spire := Vector3(30, 0, -half_size.y - 140)
 	Comic.box(self, Vector3(30, 140, 30), Color(0.34, 0.28, 0.46), spire + Vector3(0, 70, 0), false)

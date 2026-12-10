@@ -32,7 +32,7 @@ func _ready() -> void:
 	tag.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	tag.position = Vector2(40, -86)
 	add_child(tag)
-	tag.add_child(UIKit.label("ISSUE #1 · THE DOCKS · PHASE 1 BUILD", 26))
+	tag.add_child(UIKit.label("ISSUE #1 · THE ISLAND · PHASE 1 BUILD", 26))
 	var side := VBoxContainer.new()
 	side.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	side.grow_horizontal = Control.GROW_DIRECTION_BEGIN
@@ -49,7 +49,9 @@ func _ready() -> void:
 	_play = UIKit.button("▶  PLAY", UIKit.GOLD, 46)
 	_play.pressed.connect(func() -> void:
 		Game.mode = "street"
-		_start())
+		if Game.district_seed == 0:
+			Game.new_district()
+		get_tree().change_scene_to_file("res://scenes/city_map.tscn"))
 	side.add_child(_play)
 	var titan := UIKit.button("TITAN TEST: TYRANNOX ATTACKS", Color(0.55, 0.95, 1.0), 30)
 	titan.pressed.connect(func() -> void:

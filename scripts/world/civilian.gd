@@ -19,7 +19,7 @@ var _help: Label3D
 var _t := 0.0
 
 
-func setup(rng: RandomNumberGenerator, is_trapped := false) -> void:
+func setup(rng: RandomNumberGenerator, is_trapped := false, outfits: Array = []) -> void:
 	collision_layer = Combat.CIVILIANS
 	collision_mask = Combat.WORLD
 	trapped = is_trapped
@@ -33,7 +33,7 @@ func setup(rng: RandomNumberGenerator, is_trapped := false) -> void:
 	var gender := "male" if rng.randf() < 0.5 else "female"
 	avatar = Avatar.new()
 	add_child(avatar)
-	avatar.build(gender, Avatar.random_civilian_look(rng, gender))
+	avatar.build(gender, Avatar.random_civilian_look(rng, gender, outfits))
 	avatar.rotation.y = rng.randf() * TAU
 	_idle_anim = ["idle", "idle_alt", "idle_alt", "thumbs_up"][rng.randi_range(0, 3)] if rng.randf() < 0.35 else "idle"
 	home = global_position

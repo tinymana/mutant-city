@@ -20,14 +20,19 @@ var _rest_y: Array[float] = []
 var _collapse_gen := 0
 var _rubble_shown := 0
 var _roof: Node3D
+## Curtain-wall glass tower (Financial Spire, Midtown).
+var glass := false
+var _style: Dictionary = {}
 
 
-func build(size: Vector2, floor_count: int, color: Color, window_color: Color, rng: RandomNumberGenerator, front: Vector3) -> void:
+func build(size: Vector2, floor_count: int, color: Color, window_color: Color, rng: RandomNumberGenerator, front: Vector3, style: Dictionary = {}) -> void:
 	footprint = size
 	base_color = color
 	front_dir = front
+	_style = style
+	glass = floor_count >= 6 and rng.randf() < float(style.get("glass", 0.0))
 	var fire_escape_side := 0.0
-	if floor_count >= 4 and rng.randf() < 0.6:
+	if not glass and floor_count >= 4 and rng.randf() < float(style.get("fire_escapes", 0.6)):
 		fire_escape_side = 1.0 if rng.randf() < 0.5 else -1.0
 	var lit_pattern := rng.randf()
 	for i in floor_count:
@@ -48,15 +53,17 @@ func build(size: Vector2, floor_count: int, color: Color, window_color: Color, r
 		floors.append(f)
 	_build_roof(rng)
 	_build_rubble()
+	if floor_count >= 6 and rng.randf() < float(style.get("billboards", 0.0)) * 0.6:
+		_wall_screen(rng)
 
 
 ## All of one floor's small parts in a single mesh: windows, mullions, the ledge at the floor
 ## line, and fire escape landings. They fall with the floor and return when it is rebuilt.
 func _add_detail(f: FloorChunk, i: int, s: Vector3, window_color: Color, rng: RandomNumberGenerator, fe_side: float, lit_pattern: float) -> void:
 	var pieces: Array = []
-	var h := s.y * 0.44
-	var y := 0.15
-	var dark := window_color.darkened(0.6)
+	var h := s.y * (0.78 if glass else 0.44)
+	var y := 0.05 if glass else 0.15
+	var dark := window_color.darkened(0.6) if not glass else window_color.darkened(0.35)
 	var mull := Comic.INK.lightened(0.18)
 	var faces := [
 		{"n": Vector3(0, 0, 1), "len": s.x, "off": s.z * 0.5},
@@ -69,19 +76,21 @@ func _add_detail(f: FloorChunk, i: int, s: Vector3, window_color: Color, rng: Ra
 		if i == 0 and n.is_equal_approx(front_dir):
 			continue
 		var length: float = face["len"]
-		var count := maxi(2, int(length / 2.7))
+		var count := maxi(2, int(length / (3.6 if glass else 2.7)))
 		var along := Vector3(absf(n.z), 0, absf(n.x))
 		for k in count:
 			var t := -length * 0.42 + length * 0.84 * (k + 0.5) / count
-			var lit := fmod(lit_pattern * 37.0 + k * 1.7 + i * 2.3, 1.0) < 0.55
+			var lit := fmod(lit_pattern * 37.0 + k * 1.7 + i * 2.3, 1.0) < (0.7 if glass else 0.55)
 			var win := window_color if lit else dark
-			var wsize := along * (length * 0.84 / count - 0.32) + Vector3(0, h, 0) + n.abs() * 0.08
-			pieces.append({"size": wsize, "pos": n * (float(face["off"]) + 0.03) + along * t + Vector3(0, y, 0), "color": win, "glow": 0.35 if lit else 0.0})
-			# Sill under each window.
-			pieces.append({"size": along * (length * 0.84 / count - 0.1) + Vector3(0, 0.12, 0) + n.abs() * 0.22, "pos": n * (float(face["off"]) + 0.1) + along * t + Vector3(0, y - h * 0.5 - 0.06, 0), "color": base_color.lightened(0.2)})
+			var gap := 0.12 if glass else 0.32
+			var wsize := along * (length * 0.84 / count - gap) + Vector3(0, h, 0) + n.abs() * 0.08
+			pieces.append({"size": wsize, "pos": n * (float(face["off"]) + 0.03) + along * t + Vector3(0, y, 0), "color": win, "glow": (0.25 if glass else 0.35) if lit else 0.0})
+			if not glass:
+				# Sill under each window.
+				pieces.append({"size": along * (length * 0.84 / count - 0.1) + Vector3(0, 0.12, 0) + n.abs() * 0.22, "pos": n * (float(face["off"]) + 0.1) + along * t + Vector3(0, y - h * 0.5 - 0.06, 0), "color": base_color.lightened(0.2)})
 		for k in range(count + 1):
 			var t := -length * 0.42 + length * 0.84 * float(k) / count
-			pieces.append({"size": along * 0.24 + Vector3(0, h + 0.1, 0) + n.abs() * 0.12, "pos": n * (float(face["off"]) + 0.06) + along * t + Vector3(0, y, 0), "color": mull})
+			pieces.append({"size": along * (0.1 if glass else 0.24) + Vector3(0, h + 0.1, 0) + n.abs() * 0.12, "pos": n * (float(face["off"]) + 0.06) + along * t + Vector3(0, y, 0), "color": mull if not glass else base_color.darkened(0.35)})
 	# The ledge along the floor line gives every storey an inked edge.
 	pieces.append({"size": Vector3(s.x + 0.36, 0.24, s.z + 0.36), "pos": Vector3(0, -s.y * 0.5 + 0.12, 0), "color": base_color.darkened(0.32)})
 	if fe_side != 0.0 and i >= 1:
@@ -117,10 +126,18 @@ func _build_roof(rng: RandomNumberGenerator) -> void:
 		pieces.append({"size": Vector3(0.3, 1.2, 0.3), "pos": p, "color": Color(0.5, 0.5, 0.55)})
 	if rng.randf() < 0.5:
 		pieces.append({"size": Vector3(3.0, 2.6, 2.6), "pos": Vector3(-footprint.x * 0.22, 1.6, footprint.y * 0.18), "color": trim.lightened(0.1)})
+	if glass and floors.size() >= 13:
+		# A stepped crown and an antenna mast on the tallest glass towers.
+		pieces.append({"size": Vector3(footprint.x * 0.6, 3.0, footprint.y * 0.6), "pos": Vector3(0, 1.8, 0), "color": base_color.lightened(0.1)})
+		pieces.append({"size": Vector3(footprint.x * 0.3, 2.4, footprint.y * 0.3), "pos": Vector3(0, 4.5, 0), "color": base_color.lightened(0.2)})
+		pieces.append({"size": Vector3(0.3, 9.0, 0.3), "pos": Vector3(0, 10.0, 0), "color": Color(0.75, 0.75, 0.8)})
+		pieces.append({"size": Vector3(0.6, 0.6, 0.6), "pos": Vector3(0, 14.6, 0), "color": Color(1.0, 0.2, 0.15), "glow": 1.0})
 	Comic.merged(_roof, pieces)
-	if rng.randf() < 0.5:
+	if glass and floors.size() >= 13:
+		return
+	if rng.randf() < float(_style.get("water_towers", 0.5)):
 		_water_tower(rng)
-	elif rng.randf() < 0.45 and floors.size() <= 8:
+	elif rng.randf() < float(_style.get("billboards", 0.45)) and floors.size() <= 10:
 		_billboard(rng)
 
 
@@ -153,6 +170,36 @@ func _water_tower(rng: RandomNumberGenerator) -> void:
 	cone.material_override = Comic.material(Color(0.38, 0.26, 0.2), true, false, 0.05)
 	cone.position = Vector3(0, 4.9, 0)
 	tower.add_child(cone)
+
+
+## A big glowing ad screen on the front of a tall building, Midtown style. It hangs on an
+## upper floor and falls with it.
+func _wall_screen(rng: RandomNumberGenerator) -> void:
+	const SCREENS := [
+		["ZAP! COLA", Color(0.95, 0.2, 0.25)], ["CAPY KART", Color(0.2, 0.65, 0.95)], ["DRINK MANA", Color(0.55, 0.25, 0.9)],
+		["HERO INSURANCE", Color(0.15, 0.7, 0.45)], ["TOP HERO?", Color(1.0, 0.75, 0.1)], ["MUTANT NEWS 24", Color(0.95, 0.35, 0.15)],
+	]
+	var ad: Array = SCREENS[rng.randi_range(0, SCREENS.size() - 1)]
+	var fi := clampi(floors.size() - 3, 2, floors.size() - 1)
+	var f := floors[fi]
+	var holder := Node3D.new()
+	f.add_child(holder)
+	holder.position = Vector3(0, -FLOOR_H * 0.5, front_dir.z * (footprint.y * 0.5 + 0.35))
+	holder.rotation.y = 0.0 if front_dir.z > 0.0 else PI
+	var w := footprint.x * 0.8
+	Comic.merged(holder, [
+		{"size": Vector3(w + 0.4, FLOOR_H * 1.6 + 0.4, 0.3), "pos": Vector3(0, 0, -0.1), "color": Comic.INK},
+		{"size": Vector3(w, FLOOR_H * 1.6, 0.2), "pos": Vector3(0, 0, 0.05), "color": ad[1], "glow": 0.8},
+	])
+	var label := Label3D.new()
+	label.text = ad[0]
+	label.font = Comic.font()
+	label.font_size = 128
+	label.outline_size = 24
+	label.outline_modulate = Comic.INK
+	label.pixel_size = minf(0.025, w / maxf(1.0, ad[0].length()) / 75.0)
+	label.position = Vector3(0, 0, 0.2)
+	holder.add_child(label)
 
 
 ## A rooftop billboard with an in-world ad (a few Tiny Mana easter eggs among them).

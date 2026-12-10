@@ -55,7 +55,7 @@ func start() -> void:
 		var civ := Civilian.new()
 		district.add_child(civ)
 		civ.global_position = near + Vector3(6.0 if randf() < 0.5 else -6.0, 0.4, 0)
-		civ.setup(district.rng, true)
+		civ.setup(district.rng, true, district.style.get("outfits", []))
 		district.civilians.append(civ)
 		_add_job("rescue", civ, civ.global_position, 1)
 	_add_job("serve", null, district.shelter_pos + Vector3(0, 0, 3.0), 3)

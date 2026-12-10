@@ -17,7 +17,7 @@ func _ready() -> void:
 	district = District.new()
 	district.name = "District"
 	add_child(district)
-	district.generate(Game.district_seed)
+	district.generate(Island.seed_for(Game.district_style, Game.district_seed), Game.district_style)
 	hero = Hero.new()
 	hero.name = "Hero"
 	hero.position = district.hero_spawn
