@@ -162,7 +162,8 @@ func _process(delta: float) -> void:
 func _on_trust(t: float) -> void:
 	_trust_bar.value = t / 100.0
 	_trust_bar.add_theme_stylebox_override("fill", _fill_style(UIKit.RED.lerp(Color(0.36, 0.86, 0.42), t / 100.0)))
-	_trust_label.text = "%d%%" % int(round(t)) + ("  · OWED %s" % Game.money(Game.owed) if Game.owed > 0 else "")
+	var hurt := int(Game.stats.get("residents_hurt", 0))
+	_trust_label.text = "%d%%" % int(round(t)) + ("  · OWED %s" % Game.money(Game.owed) if Game.owed > 0 else "") + ("  · HURT %d" % hurt if hurt > 0 else "")
 
 
 func _on_collateral(amount: int, what: String, pos: Vector3) -> void:
@@ -652,6 +653,7 @@ func show_debrief() -> void:
 		["Damage YOU caused", Game.money(int(s.get("collateral", 0)))],
 		["Your damage fixed", Game.money(int(s.get("repaired", 0)))],
 		["Still owed", Game.money(Game.owed)],
+		["Residents YOU hurt", str(s.get("residents_hurt", 0))],
 		["Biggest wreck", WreckMeter.commas(int(s.get("biggest_wreck", 0)))],
 		["City trust", "%d%%" % int(round(Game.trust))],
 		["Floors knocked down", str(s.get("floors_lost", 0))],

@@ -33,6 +33,7 @@ var style_id := "docks"
 var style: Dictionary = {}
 var plaza_index := 7
 var _tower_blocks: Array = []
+var traffic: Traffic
 
 
 func generate(seed_value: int, district_style := "docks") -> void:
@@ -76,6 +77,10 @@ func generate(seed_value: int, district_style := "docks") -> void:
 		_harbor()
 	_skyline()
 	_bounds()
+	traffic = Traffic.new()
+	traffic.name = "Traffic"
+	add_child(traffic)
+	traffic.setup(self, street_x, street_z)
 	for b in buildings:
 		total_floors += b.floors.size()
 		b.floors_lost.connect(func(n: int) -> void: floors_lost.emit(n))
@@ -168,7 +173,7 @@ func _skyscraper(c: Vector3) -> void:
 
 
 func _plaza(c: Vector3, index: int) -> void:
-	hero_spawn = c + Vector3(0, 1.0, BLOCK * 0.5 + 4.0)
+	hero_spawn = c + Vector3(0, 1.0, BLOCK * 0.5 - 1.5)
 	shelter_pos = c + Vector3(-6, 0.3, -4)
 	Comic.box(self, Vector3(BLOCK - 4, 0.12, BLOCK - 4), Color(0.36, 0.62, 0.36), c + Vector3(0, 0.36, 0), false)
 	for p in [Vector3(9, 0, 9), Vector3(-10, 0, 10), Vector3(11, 0, -8), Vector3(3, 0, -11), Vector3(-12, 0, 2), Vector3(12, 0, 1), Vector3(-4, 0, 11)]:
@@ -411,10 +416,15 @@ func destruction_fraction() -> float:
 
 
 func panic(at: Vector3, radius := 25.0) -> void:
+	if traffic:
+		traffic.panic(at, radius * 1.4)
 	for c in civilians:
 		if is_instance_valid(c) and c.global_position.distance_to(at) < radius:
 			c.panic(at)
 
 
+## A street corner (on the sidewalk, out of the traffic lanes).
 func random_street_point() -> Vector3:
-	return intersections[rng.randi_range(0, intersections.size() - 1)]
+	var c := intersections[rng.randi_range(0, intersections.size() - 1)]
+	var k := STREET * 0.5 + 2.2
+	return c + Vector3(k if rng.randf() < 0.5 else -k, 0, k if rng.randf() < 0.5 else -k)

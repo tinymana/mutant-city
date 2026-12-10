@@ -64,7 +64,10 @@ func add(amount: int, what: String) -> void:
 	_state = "live"
 	_since = 0.0
 	total += amount
-	var cat := "floors" if what == "floor" else ("cars" if what == "car" else ("residents" if what == "resident" else ("" if what == "wall" else "stuff")))
+	if what.begins_with("residents:"):
+		counts["residents"] = int(counts.get("residents", 0)) + int(what.get_slice(":", 1))
+		what = "wall"
+	var cat := "floors" if what == "floor" else ("buses" if what == "bus" else ("cars" if what == "car" else ("residents" if what == "resident" else ("" if what == "wall" else "stuff"))))
 	if cat != "":
 		counts[cat] = int(counts.get(cat, 0)) + 1
 	# Chip damage alone doesn't earn the big counter; real wrecks do.
@@ -95,12 +98,15 @@ func _tally_text() -> String:
 	var parts: Array[String] = []
 	var f := int(counts.get("floors", 0))
 	var c := int(counts.get("cars", 0))
+	var bu := int(counts.get("buses", 0))
 	var s := int(counts.get("stuff", 0))
 	var r := int(counts.get("residents", 0))
 	if f > 0:
 		parts.append("%d FLOOR%s" % [f, "" if f == 1 else "S"])
 	if c > 0:
 		parts.append("%d CAR%s" % [c, "" if c == 1 else "S"])
+	if bu > 0:
+		parts.append("%d BUS%s" % [bu, "" if bu == 1 else "ES"])
 	if s > 0:
 		parts.append("%d STREET STUFF" % s)
 	if r > 0:

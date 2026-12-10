@@ -350,6 +350,45 @@ func _run() -> void:
 	res.rescue()
 	check(game.trust > 99.0 and game.owed == 0, "helping them up wins the trust back")
 
+	# Living city: traffic drives the streets; wreck a bus and its riders are hurt (on you).
+	var tr: Traffic = district.traffic
+	check(tr.vehicles.size() >= 6, "traffic drives the streets (%d vehicles)" % tr.vehicles.size())
+	var mover: Vehicle = tr.vehicles[0]
+	var p0 := mover.global_position
+	await _frames(60)
+	check(mover.global_position.distance_to(p0) > 3.0 or not mover.driving or mover.speed < 0.5, "vehicles move along their lanes (%.1f m)" % mover.global_position.distance_to(p0))
+	var moving := 0
+	for v in tr.vehicles:
+		if v.speed > 2.0:
+			moving += 1
+	check(moving >= 3, "most traffic is moving (%d)" % moving)
+	game.reset_stats()
+	var bus: Vehicle = null
+	for v in tr.vehicles:
+		if v.kind == "bus":
+			bus = v
+	if bus == null:
+		bus = Vehicle.new()
+		district.add_child(bus)
+		bus.setup_vehicle(district.rng, "bus", tr)
+		bus.global_position = district.hero_spawn + Vector3(10, 0.05, 0)
+		tr.vehicles.append(bus)
+	var riders := bus.riders
+	var civs_before := district.civilians.size()
+	bus.take_hit({"damage": 99999.0, "source": hero, "point": bus.global_position})
+	await _frames(5)
+	check(bus.is_wreck and not bus.driving, "a wrecked bus stops")
+	check(int(game.stats.get("residents_hurt", 0)) == riders, "every rider counts as hurt (%d)" % riders)
+	check(district.civilians.size() - civs_before == mini(riders, 4), "hurt riders land beside the bus")
+	check(game.trust < 80.0, "wrecking a full bus is a big hit to trust (%d%%)" % int(game.trust))
+	for c in district.civilians.slice(civs_before):
+		c.rescue()
+	var gk := 0
+	main.jobs.scan()
+	check(not main.jobs._job_for(bus, "clear").is_empty(), "the bus wreck becomes a clear job")
+	bus.clear_wreck()
+	check(game.owed == 0 and game.trust > 99.0, "helping the riders and clearing the bus pays it all back (%d%%)" % int(game.trust))
+
 	# Character creator: edit a hero, save it, and the game plays as that hero.
 	var creator: Node = load("res://scenes/creator.tscn").instantiate()
 	get_tree().root.add_child(creator)

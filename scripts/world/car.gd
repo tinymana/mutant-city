@@ -17,6 +17,10 @@ var _taxi := false
 var thrown := false
 var _thrower: Node3D
 var _flight := 0.0
+## The repair bill and trust it costs when a hero wrecks it.
+var wreck_cost := 40000
+var wreck_trust := 2.5
+var wreck_what := "car"
 
 
 func setup(rng: RandomNumberGenerator) -> void:
@@ -108,7 +112,7 @@ func take_hit(info: Dictionary) -> void:
 	hp -= dmg
 	if hp <= 0.0:
 		if Combat.by_hero(info):
-			Game.cause_damage(40000, 2.5, global_position, "car", self)
+			Game.cause_damage(wreck_cost, wreck_trust, global_position, wreck_what, self)
 		_wreck()
 
 

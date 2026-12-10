@@ -217,6 +217,11 @@ func cause_damage(amount: int, trust_loss: float, pos: Vector3, what := "", on: 
 			headline.emit({75.0: "GAZETTE: HERO SAVES THE DAY… BUT WHO PAYS FOR THE DAMAGE?", 50.0: "GAZETTE: CITY ASKS HERO TO 'PLEASE BE CAREFUL'", 25.0: "GAZETTE: HERO OR MENACE? RESIDENTS FLEE"}[t])
 
 
+## Residents a hero hurt (their own count, apart from property damage).
+func hurt_residents(n: int) -> void:
+	stats["residents_hurt"] = int(stats.get("residents_hurt", 0)) + n
+
+
 ## Something got fixed. If it was something YOU broke, the debt is paid: the trust comes
 ## back and it's off the bill. Returns the dollars repaid (0 if it wasn't yours).
 func repair_blame(on: Object, pos := Vector3.ZERO) -> int:

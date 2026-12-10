@@ -150,10 +150,12 @@ func take_hit(info: Dictionary) -> void:
 	var kb: Vector3 = info.get("knockback", Vector3.ZERO)
 	var away: Vector3 = global_position - info.get("point", global_position) + Vector3.UP * 0.5
 	var push := kb if kb.length() > 1.0 else away.normalized() * 4.0
+	Game.hurt_residents(1)
 	Game.cause_damage(30000, 7.0, global_position, "resident", self)
 	Comic.sfx(get_tree(), global_position + Vector3.UP * 2.2, ["OW!", "HEY!", "MY BACK!"].pick_random(), Color(1, 1, 1), 90)
 	_fall_t = 0.0
 	_angry = true
+	collision_layer = 0
 	avatar.ragdoll(push + Vector3.UP * 2.0)
 	_flee_from = info.get("point", global_position)
 
@@ -177,6 +179,7 @@ func _physics_process(delta: float) -> void:
 			home = global_position
 			_target = home
 			_pause = 4.0
+			collision_layer = Combat.CIVILIANS
 			if _angry:
 				# Hurt by a hero: stays down until someone helps them up.
 				_angry = false
