@@ -106,6 +106,12 @@ var _heading := 0.0
 var _boomed := false
 var _boosting := false
 var _pre_vel := Vector3.ZERO
+# Ground body language: lean into turns and into speed, look at what matters.
+var _last_body_yaw := 0.0
+var _gbank := 0.0
+var _prev_speed := 0.0
+var _interest := Vector3.ZERO
+var _interest_t := 0.0
 ## Knockback (m/s) above this sends the hero flying.
 const TUMBLE_AT := 13.0
 
@@ -1001,10 +1007,17 @@ func _animate(delta: float, speed: float) -> void:
 	_fly_pose = move_toward(_fly_pose, 0.0, 4.0 * delta)
 	_fly_cruise = move_toward(_fly_cruise, 0.0, 4.0 * delta)
 	avatar.set_fly_pose((1.0 - _fly_cruise) * _fly_pose, _fly_cruise * _fly_pose)
-	if speed > 0.5 and _since_attack > 0.6:
-		model.rotation.y = lerp_angle(model.rotation.y, atan2(velocity.x, velocity.z), 10.0 * delta)
+	# Legs go where you're running; the upper body twists toward your aim (BodyLook).
+	# Only when you shoot far behind you does the whole body turn round.
+	var aim_yaw := _yaw + PI
+	if speed > 0.5:
+		var move_yaw := atan2(velocity.x, velocity.z)
+		var yaw_to := move_yaw
+		if _since_attack <= 0.6 and absf(angle_difference(move_yaw, aim_yaw)) > 1.15:
+			yaw_to = aim_yaw
+		model.rotation.y = lerp_angle(model.rotation.y, yaw_to, 10.0 * delta)
 	elif _since_attack <= 0.6:
-		model.rotation.y = lerp_angle(model.rotation.y, _yaw + PI, 16.0 * delta)
+		model.rotation.y = lerp_angle(model.rotation.y, aim_yaw, 16.0 * delta)
 	_air = 0.0 if is_on_floor() else _air + delta
 	var lean := 0.0
 	if _anim_lock > 0.0:
@@ -1030,9 +1043,23 @@ func _animate(delta: float, speed: float) -> void:
 		avatar.move_anim("walk", speed, 0.25)
 	else:
 		avatar.move_anim("run", speed, 0.2)
+	# Lean into turns and into speed (and back a little when braking).
+	var turn_rate := angle_difference(_last_body_yaw, model.rotation.y) / maxf(delta, 0.001)
+	_last_body_yaw = model.rotation.y
+	var accel := (speed - _prev_speed) / maxf(delta, 0.001)
+	_prev_speed = speed
+	var bank := 0.0
+	if is_on_floor() and speed > 1.0 and _anim_lock <= 0.0:
+		bank = clampf(-turn_rate * speed * 0.011, -0.32, 0.32)
+		lean = clampf(speed / SPRINT, 0.0, 1.0) * 0.1 + clampf(accel * 0.006, -0.07, 0.08)
+	_gbank = lerpf(_gbank, bank, 6.0 * delta)
 	model.rotation.x = lerpf(model.rotation.x, lean, 8.0 * delta)
-	model.rotation.z = lerpf(model.rotation.z, 0.0, 8.0 * delta)
+	model.rotation.z = lerpf(model.rotation.z, _gbank, 8.0 * delta)
 	_pivot_model()
+	_look_around(delta, speed)
+	var run_k := clampf(speed / SPRINT, 0.0, 1.0)
+	var falling := 0.5 if (not is_on_floor() and velocity.y < -6.0) else 0.0
+	avatar.set_cape(0.06 + run_k * 0.75 + falling, 0.12 + run_k * 0.6 + falling)
 	# Arms: blasts point at the crosshair, flying punches through the air, repair beams at the job.
 	var blast := clampf(1.0 - (_since_attack - 0.3) / 0.25, 0.0, 1.0)
 	if blast > 0.0:
@@ -1046,6 +1073,40 @@ func _animate(delta: float, speed: float) -> void:
 	else:
 		avatar.aim_arm(true, Vector3.ZERO, 0.0)
 		avatar.aim_arm(false, Vector3.ZERO, 0.0)
+
+
+## Where the head (and, in a fight, the whole upper body) points: your aim while you're
+## fighting, your locked target, someone nearby worth a glance, or where you're looking.
+func _look_around(delta: float, speed: float) -> void:
+	if _since_attack < 1.2:
+		avatar.look_at_point(aim_point(), 1.0 if speed > 0.5 else 0.6, 1.0)
+		return
+	if target_ok(target):
+		avatar.look_at_point(target_point(target), 0.2, 1.0)
+		return
+	_interest_t -= delta
+	if _interest_t <= 0.0:
+		_interest_t = 0.35
+		_interest = Vector3.ZERO
+		var best := 26.0
+		for e in get_tree().get_nodes_in_group("enemies"):
+			var en := e as Enemy
+			if en and not en.dead and en.aggro:
+				var d := en.global_position.distance_to(global_position)
+				if d < best:
+					best = d
+					_interest = en.global_position + Vector3.UP * 1.6
+		if _interest == Vector3.ZERO:
+			best = 6.5
+			for c in get_tree().get_nodes_in_group("civilians"):
+				var d := (c as Node3D).global_position.distance_to(global_position)
+				if d < best:
+					best = d
+					_interest = (c as Node3D).global_position + Vector3.UP * 1.6
+	if _interest != Vector3.ZERO:
+		avatar.look_at_point(_interest, 0.15, 0.9)
+	else:
+		avatar.look_at_point(camera.global_position - camera.global_transform.basis.z * 25.0, 0.0, 0.7)
 
 
 ## The flying body: upright in a hover (and whenever you're blasting), stretched out along
@@ -1077,6 +1138,11 @@ func _animate_flight(delta: float) -> void:
 	model.position += Vector3.UP * sin(Time.get_ticks_msec() * 0.0017) * 0.08 * (1.0 - _fly_cruise)
 	var boost := clampf((sp - 34.0) / 14.0, 0.0, 1.0) if _boosting else 0.0
 	avatar.set_fly_pose((1.0 - _fly_cruise) * _fly_pose, _fly_cruise * _fly_pose, boost)
+	avatar.set_cape(0.15 + _fly_cruise * 0.15, 0.35 + _fly_cruise * 0.35 + boost * 0.4)
+	if _fly_cruise < 0.5:
+		_look_around(delta, sp)
+	else:
+		avatar.look_at_point(global_position, 0.0, 0.0)
 	# Arms: blasts go at the crosshair; cruising leads with a fist (unless boosting).
 	var blast := clampf(1.0 - (_since_attack - 0.3) / 0.25, 0.0, 1.0)
 	if blast > 0.0:

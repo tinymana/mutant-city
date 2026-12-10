@@ -22,9 +22,11 @@ var held := false
 var _fall_t := 0.0
 ## Knocked over by a hero: gets up shaking it off and runs, instead of cheering.
 var _angry := false
+var _look_t := randf() * 0.4
 
 
 func setup(rng: RandomNumberGenerator, is_trapped := false, outfits: Array = []) -> void:
+	add_to_group("civilians")
 	collision_layer = Combat.CIVILIANS
 	collision_mask = Combat.WORLD
 	trapped = is_trapped
@@ -168,6 +170,18 @@ func _physics_process(delta: float) -> void:
 	_t += delta
 	if held:
 		return
+	# People glance at a hero who comes close.
+	_look_t -= delta
+	if _look_t <= 0.0 and not avatar.ragdolling:
+		_look_t = 0.4
+		var near: Node3D = null
+		for h in get_tree().get_nodes_in_group("heroes"):
+			if (h as Node3D).global_position.distance_to(global_position) < 7.0:
+				near = h
+		if near and not trapped:
+			avatar.look_at_point(near.global_position + Vector3.UP * 1.6, 0.0, 0.9)
+		else:
+			avatar.look_at_point(global_position, 0.0, 0.0)
 	if avatar.ragdolling:
 		_fall_t += delta
 		var hips := avatar.hips_position()

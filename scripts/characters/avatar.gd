@@ -51,6 +51,29 @@ var _mat: ShaderMaterial
 var _clip := {}
 var _hands := {}
 var _frozen := false
+## Upper-body and head look (created on first use).
+var body_look: BodyLook
+## The animation blend tree: idle/walk/run blended by speed, plus two action slots that
+## crossfade into each other, mixed over the top of the locomotion.
+var tree: AnimationTree
+var _bt: AnimationNodeBlendTree
+var _slot := 0
+var _mix := 0.0
+var _mix_target := 0.0
+var _mix_rate := 5.0
+var _ab := 0.0
+var _ab_target := 0.0
+var _ab_rate := 5.0
+var _loco := 0.0
+var _loco_target := 0.0
+var _loco_rate := 6.0
+var _loco_ts := 1.0
+var _once_t := -1.0
+var _once_after := ""
+var _cape_mat: ShaderMaterial
+var _cape_wave := Vector2(0.08, 0.15)
+## Locomotion clips and where they sit on the speed line (m/s at normal size).
+const LOCO := {"idle": 0.0, "walk": 1.6, "run": 4.25}
 
 
 ## look keys: body (Dictionary shape -> 0..1), height (scale), skin, hair, costume
@@ -105,6 +128,38 @@ func set_fly_pose(hover: float, cruise: float, boost := 0.0) -> void:
 	fly_pose.cruise = cruise
 	fly_pose.boost = boost
 	fly_pose.active = hover + cruise > 0.001
+
+
+## Turn the upper body (torso 0..1) and head (0..1) toward a world point. 0, 0 lets go.
+func look_at_point(p: Vector3, torso: float, head: float) -> void:
+	if skeleton == null:
+		return
+	if body_look == null:
+		if torso + head <= 0.001:
+			return
+		body_look = BodyLook.new()
+		skeleton.add_child(body_look)
+		var at := skeleton.get_child_count() - 1
+		if aim_right:
+			at = aim_right.get_index()
+		skeleton.move_child(body_look, at)
+		if fly_pose and fly_pose.get_index() > body_look.get_index():
+			skeleton.move_child(fly_pose, body_look.get_index())
+	body_look.target = p
+	body_look.torso = torso
+	body_look.head = head
+
+
+## Cape motion: stream (0 hangs, 1 streams straight back) and flutter (0..1).
+func set_cape(stream: float, flutter: float) -> void:
+	_cape_wave = Vector2(stream, flutter)
+	if _cape_mat:
+		_cape_mat.set_shader_parameter("cape_stream", stream)
+		_cape_mat.set_shader_parameter("cape_flutter", flutter)
+		var o := _cape_mat.next_pass as ShaderMaterial
+		if o:
+			o.set_shader_parameter("cape_stream", stream)
+			o.set_shader_parameter("cape_flutter", flutter)
 
 
 func aim_arm(right: bool, dir: Vector3, amount: float) -> void:
@@ -215,6 +270,8 @@ func freeze(on: bool) -> void:
 		return
 	_frozen = on
 	player.speed_scale = 0.0 if on else 1.0
+	if tree:
+		tree.active = not on
 
 
 ## Re-applies the whole look after an edit (the character creator calls this live).
@@ -313,7 +370,10 @@ func _apply_attachments() -> void:
 			color = pieces[key]
 		mi.visible = on
 		if on:
-			mi.material_override = Comic.material(color, true, false, 0.009)
+			if key == "cape":
+				mi.material_override = _make_cape_material(color, mi)
+			else:
+				mi.material_override = Comic.material(color, true, false, 0.009)
 	if not editable:
 		for key in attachments.keys():
 			var mi: MeshInstance3D = attachments[key]
@@ -347,7 +407,72 @@ func _setup_animation() -> void:
 		var names := lib.get_animation_list()
 		if not names.is_empty():
 			_clip[key] = "%s/%s" % [file, names[0]]
+	_setup_tree()
 	play("idle", 0.0)
+
+
+func _setup_tree() -> void:
+	_bt = AnimationNodeBlendTree.new()
+	var bs := AnimationNodeBlendSpace1D.new()
+	bs.min_space = 0.0
+	bs.max_space = 4.25
+	bs.sync = true
+	for k in LOCO:
+		if _clip.has(k):
+			var an := AnimationNodeAnimation.new()
+			an.animation = _clip[k]
+			bs.add_blend_point(an, LOCO[k], -1, StringName(k))
+	_bt.add_node("loco", bs)
+	_bt.add_node("loco_ts", AnimationNodeTimeScale.new())
+	_bt.connect_node("loco_ts", 0, "loco")
+	for s in ["a", "b"]:
+		var an := AnimationNodeAnimation.new()
+		an.animation = _clip.get("idle", "")
+		_bt.add_node("act_" + s, an)
+		_bt.add_node("seek_" + s, AnimationNodeTimeSeek.new())
+		_bt.add_node("ts_" + s, AnimationNodeTimeScale.new())
+		_bt.connect_node("seek_" + s, 0, "act_" + s)
+		_bt.connect_node("ts_" + s, 0, "seek_" + s)
+	_bt.add_node("ab", AnimationNodeBlend2.new())
+	_bt.connect_node("ab", 0, "ts_a")
+	_bt.connect_node("ab", 1, "ts_b")
+	_bt.add_node("mix", AnimationNodeBlend2.new())
+	_bt.connect_node("mix", 0, "loco_ts")
+	_bt.connect_node("mix", 1, "ab")
+	_bt.connect_node("output", 0, "mix")
+	tree = AnimationTree.new()
+	tree.name = "AvatarBlend"
+	_model.add_child(tree)
+	tree.root_node = NodePath("..")
+	tree.anim_player = tree.get_path_to(player)
+	tree.tree_root = _bt
+	for s in ["a", "b"]:
+		tree.set("parameters/ts_%s/scale" % s, 1.0)
+	tree.set("parameters/loco_ts/scale", 1.0)
+	tree.set("parameters/mix/blend_amount", 0.0)
+	tree.set("parameters/ab/blend_amount", 0.0)
+	tree.active = true
+
+
+## Eases the blends toward their targets every frame.
+func _process(delta: float) -> void:
+	if tree == null or _frozen:
+		return
+	if _mix != _mix_target:
+		_mix = move_toward(_mix, _mix_target, _mix_rate * delta)
+		tree.set("parameters/mix/blend_amount", _mix)
+	if _ab != _ab_target:
+		_ab = move_toward(_ab, _ab_target, _ab_rate * delta)
+		tree.set("parameters/ab/blend_amount", _ab)
+	if _loco != _loco_target:
+		_loco = move_toward(_loco, _loco_target, _loco_rate * delta)
+		tree.set("parameters/loco/blend_position", _loco)
+	if _once_t >= 0.0:
+		_once_t -= delta
+		if _once_t < 0.0 and is_inside_tree():
+			var after := _once_after
+			_once_after = ""
+			play(after, 0.25)
 
 
 static func _library(file: String) -> AnimationLibrary:
@@ -406,9 +531,29 @@ const CLIP_SPEED := {"walk": 1.6, "run": 4.25, "limp": 1.0}
 
 
 ## Plays a locomotion clip at the rate that matches `ground_speed` (no foot sliding).
+## Walk and run blend smoothly by speed (no switching between clips).
 func move_anim(key: String, ground_speed: float, blend := 0.2) -> void:
-	var natural: float = CLIP_SPEED.get(key, 1.0) * scale.x * (_model.scale.x if _model else 1.0)
-	play(key, blend, clampf(ground_speed / maxf(natural, 0.01), 0.5, 2.8))
+	var size := scale.x * (_model.scale.x if _model else 1.0)
+	if not LOCO.has(key) or tree == null:
+		var natural: float = CLIP_SPEED.get(key, 1.0) * size
+		play(key, blend, clampf(ground_speed / maxf(natural, 0.01), 0.5, 2.8))
+		return
+	var s := ground_speed / maxf(size, 0.01)
+	_set_loco(clampf(s, 0.0, 4.25), clampf(s / 4.25, 1.0, 2.8) if s > 4.25 else 1.0, blend)
+	current = "run" if s > 2.9 else ("walk" if s > 0.3 else "idle")
+
+
+func _set_loco(pos: float, ts: float, blend: float) -> void:
+	_loco_target = pos
+	if _mix_target > 0.0 or _mix > 0.0:
+		_loco = pos
+		tree.set("parameters/loco/blend_position", pos)
+	if ts != _loco_ts:
+		_loco_ts = ts
+		tree.set("parameters/loco_ts/scale", ts)
+	_mix_target = 0.0
+	_mix_rate = 1.0 / maxf(blend, 0.05)
+	_once_t = -1.0
 
 
 func has_anim(key: String) -> bool:
@@ -420,24 +565,57 @@ func play(key: String, blend := 0.2, speed := 1.0) -> void:
 		return
 	if _frozen:
 		return
-	if current == key and player.is_playing():
+	if tree and LOCO.has(key):
+		_set_loco(LOCO[key], speed, blend)
+		current = key
+		return
+	if current == key:
+		if tree:
+			tree.set("parameters/ts_%s/scale" % ["a", "b"][_slot], speed)
+		return
+	_start_action(key, blend, speed)
+
+
+## Puts a clip in the free action slot and crossfades to it.
+func _start_action(key: String, blend: float, speed: float) -> void:
+	current = key
+	_once_t = -1.0
+	if tree == null:
+		player.play(_clip[key], blend)
 		player.speed_scale = speed
 		return
-	current = key
-	player.play(_clip[key], blend)
-	player.speed_scale = speed
+	var visible_act := _mix > 0.01 or _mix_target > 0.0
+	var slot := (1 - _slot) if visible_act else _slot
+	var s: String = ["a", "b"][slot]
+	(_bt.get_node("act_" + s) as AnimationNodeAnimation).animation = _clip[key]
+	tree.set("parameters/seek_%s/seek_request" % s, 0.0)
+	tree.set("parameters/ts_%s/scale" % s, speed)
+	var rate := 1.0 / maxf(blend, 0.03)
+	if visible_act:
+		_ab_target = float(slot)
+		_ab_rate = rate
+	else:
+		_ab = float(slot)
+		_ab_target = _ab
+		tree.set("parameters/ab/blend_amount", _ab)
+	_slot = slot
+	_mix_target = 1.0
+	_mix_rate = rate
 
 
 ## Plays a one-shot (cheer, rescue, get up) then returns to `after`.
 func play_once(key: String, after := "idle", blend := 0.15, speed := 1.0) -> void:
 	if not _clip.has(key) or player == null:
 		return
-	current = key
-	player.play(_clip[key], blend)
-	player.speed_scale = speed
-	await player.animation_finished
-	if is_inside_tree() and current == key:
-		play(after)
+	_start_action(key, blend, speed)
+	if tree == null:
+		await player.animation_finished
+		if is_inside_tree() and current == key:
+			play(after)
+		return
+	var length := player.get_animation(_clip[key]).length / maxf(speed, 0.01)
+	_once_t = maxf(0.05, length - 0.2)
+	_once_after = after
 
 
 ## City residents: an outfit archetype, then everything else rolled so no two match.
@@ -579,3 +757,61 @@ static func hero_look(power: String) -> Dictionary:
 		"hair_style": ["crop", "mohawk", "long", "ponytail"][Game.rng.randi_range(0, 3)],
 		"pieces": {"boots": trim, "gloves": trim, "belt": trim, "cape": suit.darkened(0.25)},
 	}
+
+
+const CAPE_WAVE := """
+uniform float cape_top = 1.45;
+uniform float cape_len = 1.0;
+uniform vec3 cape_back = vec3(0.0, 0.0, -1.0);
+uniform float cape_stream = 0.08;
+uniform float cape_flutter = 0.15;
+vec3 cape_wave(vec3 v) {
+	float d = clamp((cape_top - v.y) / max(cape_len, 0.01), 0.0, 1.0);
+	float s = d * d;
+	vec3 off = cape_back * (s * cape_len * cape_stream * 0.85);
+	off.y += s * cape_len * cape_stream * 0.4;
+	float w = sin(TIME * 6.5 - d * 5.0 + v.x * 2.5);
+	off += cape_back * (w * (0.03 + cape_flutter * 0.1) * d);
+	off.x += cos(TIME * 4.3 - d * 4.0) * (0.015 + cape_flutter * 0.05) * d;
+	return v + off;
+}
+"""
+
+static var _cape_toon: Shader
+static var _cape_outline: Shader
+
+
+## The cape gets its own material: the comic look, plus a vertex wave that streams it
+## back when you run or fly and lets it sway and flutter.
+func _make_cape_material(color: Color, mi: MeshInstance3D) -> ShaderMaterial:
+	if _cape_toon == null:
+		_cape_toon = Shader.new()
+		_cape_toon.code = Comic.TOON_SHADER.replace("varying float glow;", "varying float glow;\n" + CAPE_WAVE).replace("void vertex() {", "void vertex() {\n\tVERTEX = cape_wave(VERTEX);")
+		_cape_outline = Shader.new()
+		_cape_outline.code = Comic.OUTLINE_SHADER.replace("uniform bool merged_mode = false;", "uniform bool merged_mode = false;\n" + CAPE_WAVE).replace("void vertex() {", "void vertex() {\n\tVERTEX = cape_wave(VERTEX);")
+	var m := ShaderMaterial.new()
+	m.shader = _cape_toon
+	m.set_shader_parameter("albedo", color)
+	var o := ShaderMaterial.new()
+	o.shader = _cape_outline
+	o.set_shader_parameter("thickness", 0.009)
+	o.set_shader_parameter("box_mode", false)
+	m.next_pass = o
+	var box := mi.get_aabb()
+	var back := Vector3(0, 0, -1)
+	if skeleton:
+		var ft := skeleton.find_bone("RightFoot")
+		var toe := skeleton.find_bone("RightToes")
+		if ft >= 0 and toe >= 0:
+			var f := skeleton.get_bone_global_rest(toe).origin - skeleton.get_bone_global_rest(ft).origin
+			f.y = 0.0
+			if f.length() > 0.001:
+				back = -f.normalized()
+	for mat in [m, o]:
+		mat.set_shader_parameter("cape_top", box.end.y - box.size.y * 0.05)
+		mat.set_shader_parameter("cape_len", maxf(box.size.y, 0.2))
+		mat.set_shader_parameter("cape_back", back)
+		mat.set_shader_parameter("cape_stream", _cape_wave.x)
+		mat.set_shader_parameter("cape_flutter", _cape_wave.y)
+	_cape_mat = m
+	return m

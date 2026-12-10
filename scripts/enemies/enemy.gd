@@ -94,6 +94,12 @@ func _physics_process(delta: float) -> void:
 	_tick_status(delta)
 	if dead:
 		return
+	# Thugs keep their eyes (and gunners their shoulders) on the hero.
+	if avatar and not avatar.ragdolling:
+		if aggro and target and is_instance_valid(target) and target.global_position.distance_to(global_position) < 35.0:
+			avatar.look_at_point(target.global_position + Vector3.UP * 1.4, 0.35 if kind == "gunner" else 0.15, 1.0)
+		else:
+			avatar.look_at_point(global_position, 0.0, 0.0)
 	if held:
 		return
 	if tumbling:
