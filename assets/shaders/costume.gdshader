@@ -31,6 +31,18 @@ void vertex() {
 
 void fragment() {
 	int r = clamp(region, 0, 12);
+	// Collar and mask are drawn per pixel from the smooth height, not along polygon edges,
+	// so the lines stay clean. The collar sits a little higher at the back of the neck.
+	if ((r == 0 || r == 2 || r == 3 || r == 11) && height > 0.8) {
+		float back = clamp(-rest_normal.z, 0.0, 1.0);
+		float neckline = 0.846 + 0.012 * back;
+		float jaw = 0.866 + 0.028 * back;
+		bool under_chin = r == 0 && rest_normal.y < -0.35 && height < 0.89;
+		if (height < neckline) { r = 3; }
+		else if (height < jaw || under_chin) { r = 2; }
+		else { r = 0; }
+		if (r == 0 && abs(height - 0.938) < 0.0115 && rest_normal.z > 0.35) { r = 11; }
+	}
 	vec3 c = colors[r].rgb;
 	float p = patterns[r];
 	float g = 0.0;

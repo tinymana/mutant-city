@@ -179,6 +179,14 @@ static func _library(file: String) -> AnimationLibrary:
 	var lib: AnimationLibrary = null
 	if ResourceLoader.exists(path):
 		lib = load(path) as AnimationLibrary
+	if lib:
+		# Mixamo toe curls come out pointing up on these feet; the rest pose is flat, so drop them.
+		for an in lib.get_animation_list():
+			var a := lib.get_animation(an)
+			for t in range(a.get_track_count() - 1, -1, -1):
+				var tp := String(a.track_get_path(t))
+				if tp.ends_with(":LeftToes") or tp.ends_with(":RightToes"):
+					a.remove_track(t)
 	_libraries[file] = lib
 	return lib
 
