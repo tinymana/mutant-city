@@ -357,11 +357,16 @@ func _run() -> void:
 	var p0 := mover.global_position
 	await _frames(60)
 	check(mover.global_position.distance_to(p0) > 3.0 or not mover.driving or mover.speed < 0.5, "vehicles move along their lanes (%.1f m)" % mover.global_position.distance_to(p0))
-	var moving := 0
+	# Over a few seconds, most of the traffic gets somewhere.
+	var starts := {}
 	for v in tr.vehicles:
-		if v.speed > 2.0:
+		starts[v] = v.global_position
+	await _frames(240)
+	var moving := 0
+	for v in starts:
+		if is_instance_valid(v) and (v as Vehicle).global_position.distance_to(starts[v]) > 8.0:
 			moving += 1
-	check(moving >= 3, "most traffic is moving (%d)" % moving)
+	check(moving * 2 >= starts.size(), "most traffic gets somewhere (%d of %d)" % [moving, starts.size()])
 	game.reset_stats()
 	var bus: Vehicle = null
 	for v in tr.vehicles:

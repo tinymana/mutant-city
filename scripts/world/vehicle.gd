@@ -179,7 +179,8 @@ func _physics_process(delta: float) -> void:
 			for c in traffic.district.civilians if traffic else []:
 				if is_instance_valid(c) and not c.trapped and _in_front(global_position, fwd, (c as Node3D).global_position, 12.0, 2.5):
 					c.panic(global_position)
-		if blocked == "wall" and _stuck > 3.0 and traffic:
+		# Blocked for good (rubble, a wreck, someone hurt lying in the road): turn around.
+		if traffic and ((blocked == "wall" and _stuck > 3.0) or _stuck > 5.0):
 			traffic.turn_around(self)
 			_stuck = 0.0
 	else:
