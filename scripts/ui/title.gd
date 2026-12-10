@@ -46,6 +46,9 @@ func _ready() -> void:
 	_card = VBoxContainer.new()
 	_card.add_theme_constant_override("separation", 4)
 	card_box.add_child(_card)
+	var create := UIKit.button("✎ EDIT YOUR HERO" if Game.has_hero() else "✎ CREATE YOUR HERO", Color(0.75, 0.9, 1.0), 32)
+	create.pressed.connect(func() -> void: get_tree().change_scene_to_file("res://scenes/creator.tscn"))
+	side.add_child(create)
 	_play = UIKit.button("▶  PLAY", UIKit.GOLD, 46)
 	_play.pressed.connect(func() -> void:
 		Game.mode = "street"
@@ -107,6 +110,8 @@ func _refresh() -> void:
 		c.queue_free()
 	var b := Game.build
 	var p: Dictionary = Game.POWER_SETS[b["primary"]]
+	if Game.has_hero():
+		_card.add_child(UIKit.label(Game.hero_name().to_upper(), 40, UIKit.VIOLET))
 	_card.add_child(UIKit.label("YOUR MUTATION", 22, UIKit.RED))
 	var rows := [
 		["Primary power", p["name"], "Left click, right click and Q."],

@@ -342,8 +342,12 @@ func _build_camera() -> void:
 func _build_model() -> void:
 	var info := Game.power_info()
 	var glow: Color = info["glow"]
-	# The look is rolled once per build and kept, so the hero looks the same all session.
-	if not Game.build.has("look") or Game.build.get("look_power", "") != Game.build["primary"]:
+	# Your own hero from the creator wins; otherwise a look is rolled once per build and kept.
+	if Game.has_hero():
+		Game.build["look"] = Game.hero["look"]
+		Game.build["gender"] = Game.hero.get("gender", "male")
+		Game.build["look_power"] = Game.build["primary"]
+	elif not Game.build.has("look") or Game.build.get("look_power", "") != Game.build["primary"]:
 		var l := Avatar.hero_look(Game.build["primary"])
 		if Game.rng.randf() < 0.35:
 			(l["pieces"] as Dictionary).erase("cape")

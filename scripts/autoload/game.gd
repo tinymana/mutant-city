@@ -52,11 +52,69 @@ var district_style := "docks"
 var titan_index := 0
 
 
+## Your hero from the character creator: name, gender and look. Kept between sessions.
+var hero: Dictionary = {}
+## Tests point this elsewhere so they never overwrite your saved hero.
+var hero_file := "user://hero.json"
+
+
 func _ready() -> void:
 	rng.randomize()
 	_setup_input()
 	roll_build()
 	reset_stats()
+	load_hero()
+
+
+func has_hero() -> bool:
+	return hero.has("look")
+
+
+func hero_name() -> String:
+	return String(hero.get("name", ""))
+
+
+func save_hero(data: Dictionary) -> void:
+	hero = data.duplicate(true)
+	var f := FileAccess.open(hero_file, FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify(_to_json(hero), "  "))
+
+
+func load_hero() -> void:
+	if not FileAccess.file_exists(hero_file):
+		return
+	var f := FileAccess.open(hero_file, FileAccess.READ)
+	var parsed: Variant = JSON.parse_string(f.get_as_text())
+	if parsed is Dictionary:
+		hero = _from_json(parsed)
+
+
+## Colors become "#rrggbbaa" strings with a marker so the file stays plain JSON.
+static func _to_json(v: Variant) -> Variant:
+	if v is Color:
+		return "color:" + (v as Color).to_html(true)
+	if v is Dictionary:
+		var d := {}
+		for k in v:
+			d[k] = _to_json(v[k])
+		return d
+	if v is Array:
+		return (v as Array).map(func(x: Variant) -> Variant: return _to_json(x))
+	return v
+
+
+static func _from_json(v: Variant) -> Variant:
+	if v is String and (v as String).begins_with("color:"):
+		return Color.html((v as String).substr(6))
+	if v is Dictionary:
+		var d := {}
+		for k in v:
+			d[k] = _from_json(v[k])
+		return d
+	if v is Array:
+		return (v as Array).map(func(x: Variant) -> Variant: return _from_json(x))
+	return v
 
 
 ## Rolls a fresh random mutation. `keep_primary` lets the title screen test one power set.
@@ -90,7 +148,8 @@ func power_info() -> Dictionary:
 
 
 func build_line() -> String:
-	return "%s · %s · %s · %s" % [
+	var who := (hero_name().to_upper() + " · ") if hero_name() != "" else ""
+	return who + "%s · %s · %s · %s" % [
 		POWER_SETS[build["primary"]]["name"], MOVEMENTS[build["movement"]]["name"],
 		ORIGINS[build["origin"]]["name"], QUIRKS[build["quirk"]]["name"]]
 

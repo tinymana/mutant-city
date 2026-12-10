@@ -100,6 +100,13 @@ func freeze(on: bool) -> void:
 	player.speed_scale = 0.0 if on else 1.0
 
 
+## Re-applies the whole look after an edit (the character creator calls this live).
+func refresh() -> void:
+	_model.scale = Vector3.ONE * float(look.get("height", 1.0))
+	apply_body(look.get("body", {}))
+	apply_costume()
+
+
 func _find(n: Node) -> void:
 	if n is MeshInstance3D:
 		var nm := String(n.name)
@@ -155,7 +162,7 @@ func apply_costume() -> void:
 		if r == "scalp":
 			c = hair
 		elif r == "eyes":
-			c = Color(0.3, 0.45, 0.25)
+			c = look.get("eye_color", Color(0.3, 0.45, 0.25))
 		elif r == "mask":
 			c = costume.get("mask", skin)
 		if costume.has(r):

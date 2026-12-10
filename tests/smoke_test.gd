@@ -32,6 +32,8 @@ func check(cond: bool, label: String) -> void:
 func _run() -> void:
 	var game: Node = get_node("/root/Game")
 	game.district_seed = 12345
+	game.hero_file = "user://smoke_hero.json"
+	game.hero = {}
 	game.roll_build("fire")
 	game.set_movement("flight")
 	await get_tree().process_frame
@@ -159,5 +161,29 @@ func _run() -> void:
 	await _frames(10)
 	check(titan.dead and int(game.stats["titan_kills"]) == 1, "the titan goes down and counts as a titan kill")
 	check(director.stage == "cleanup", "the director moves on after the titan (%s)" % director.stage)
+
+	# Character creator: edit a hero, save it, and the game plays as that hero.
+	var creator: Node = load("res://scenes/creator.tscn").instantiate()
+	get_tree().root.add_child(creator)
+	await _frames(10)
+	check(creator.avatar != null and creator.avatar.skeleton != null, "the character creator shows a hero")
+	creator._randomize()
+	creator.look["costume"]["torso"] = Color(0.1, 0.9, 0.3)
+	creator._changed()
+	creator.hero_name = "Smoke Tester"
+	creator.save_hero()
+	creator.queue_free()
+	await _frames(5)
+	game.hero = {}
+	game.load_hero()
+	check(game.has_hero() and game.hero_name() == "Smoke Tester", "a saved hero loads back (%s)" % game.hero_name())
+	var saved_c: Color = game.hero["look"]["costume"]["torso"]
+	check(Vector3(saved_c.r - 0.1, saved_c.g - 0.9, saved_c.b - 0.3).length() < 0.01, "saved colors survive the round trip")
+	var h2 := Hero.new()
+	main.add_child(h2)
+	var played_c: Color = h2.avatar.look["costume"]["torso"]
+	check(Vector3(played_c.r - 0.1, played_c.g - 0.9, played_c.b - 0.3).length() < 0.01, "the game plays as your created hero")
+	h2.queue_free()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://smoke_hero.json"))
 	print("PASSED %d  FAILED %d" % [_passed, _failed])
 	get_tree().quit(_failed)
