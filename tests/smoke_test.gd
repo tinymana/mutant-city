@@ -33,6 +33,7 @@ func _run() -> void:
 	var game: Node = get_node("/root/Game")
 	game.district_seed = 12345
 	game.roll_build("fire")
+	game.set_movement("flight")
 	await get_tree().process_frame
 	var main: Node = load("res://scenes/main.tscn").instantiate()
 	get_tree().root.add_child(main)

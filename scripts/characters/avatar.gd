@@ -35,9 +35,13 @@ var attachments := {}
 var skeleton: Skeleton3D
 var player: AnimationPlayer
 var current := ""
+var aim_right: ArmAim
+var aim_left: ArmAim
 var _model: Node3D
 var _mat: ShaderMaterial
 var _clip := {}
+var _hands := {}
+var _frozen := false
 
 
 ## look keys: body (Dictionary shape -> 0..1), height (scale), skin, hair, costume
@@ -56,6 +60,41 @@ func build(g: String, l: Dictionary) -> void:
 	_apply_material()
 	apply_body(look.get("body", {}))
 	_setup_animation()
+	if skeleton:
+		aim_right = ArmAim.new()
+		aim_right.side = "Right"
+		skeleton.add_child(aim_right)
+		aim_left = ArmAim.new()
+		aim_left.side = "Left"
+		skeleton.add_child(aim_left)
+
+
+## A node that follows a bone ("RightHand", "Head", ...), for glows, muzzles and props.
+func bone_node(bone: String) -> Node3D:
+	if _hands.has(bone):
+		return _hands[bone]
+	var ba := BoneAttachment3D.new()
+	ba.bone_name = bone
+	skeleton.add_child(ba)
+	_hands[bone] = ba
+	return ba
+
+
+## Points an arm at a world direction; amount 0 hands it back to the animation.
+func aim_arm(right: bool, dir: Vector3, amount: float) -> void:
+	var a := aim_right if right else aim_left
+	if a == null:
+		return
+	a.target_dir = dir
+	a.amount = amount
+
+
+## Freezes the pose in place (ice, stuns).
+func freeze(on: bool) -> void:
+	if player == null or _frozen == on:
+		return
+	_frozen = on
+	player.speed_scale = 0.0 if on else 1.0
 
 
 func _find(n: Node) -> void:
@@ -154,6 +193,12 @@ func set_flash(on: bool, color := Color(0.9, 0.2, 0.2)) -> void:
 	_mat.set_shader_parameter("flash", color if on else Color.BLACK)
 
 
+## A steady glow over the whole body (boss rage, ice) on top of flashes.
+func set_glow(amount: float, color: Color) -> void:
+	_mat.set_shader_parameter("glow_color", color)
+	_mat.set_shader_parameter("glow", amount)
+
+
 func _setup_animation() -> void:
 	player = AnimationPlayer.new()
 	player.name = "AvatarAnimations"
@@ -198,19 +243,23 @@ func has_anim(key: String) -> bool:
 func play(key: String, blend := 0.2, speed := 1.0) -> void:
 	if not _clip.has(key) or player == null:
 		return
+	if _frozen:
+		return
 	if current == key and player.is_playing():
 		player.speed_scale = speed
 		return
 	current = key
+	player.speed_scale = 1.0
 	player.play(_clip[key], blend, speed)
 
 
 ## Plays a one-shot (cheer, rescue, get up) then returns to `after`.
-func play_once(key: String, after := "idle", blend := 0.15) -> void:
-	if not _clip.has(key):
+func play_once(key: String, after := "idle", blend := 0.15, speed := 1.0) -> void:
+	if not _clip.has(key) or player == null:
 		return
 	current = key
-	player.play(_clip[key], blend)
+	player.speed_scale = 1.0
+	player.play(_clip[key], blend, speed)
 	await player.animation_finished
 	if is_inside_tree() and current == key:
 		play(after)

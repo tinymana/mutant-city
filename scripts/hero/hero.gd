@@ -1,7 +1,7 @@
 class_name Hero
 extends CharacterBody3D
 ## The player's hero: third-person movement, the rolled movement power, the power set,
-## health, and a placeholder comic mannequin dressed in the power set's colors.
+## health, and the hero's body: an Avatar in the power set's colors.
 ## Co-op ready: only a hero with is_local = true reads input.
 
 signal health_changed(hp: float, max_hp: float)
@@ -35,19 +35,22 @@ var pivot: Node3D
 var arm: SpringArm3D
 var camera: Camera3D
 var model: Node3D
+var avatar: Avatar
 var right_hand: Node3D
+## Set by the repair phase while the hero holds E on a job.
+var work := ""
+var work_pos := Vector3.ZERO
 
 var _yaw := 0.0
 var _pitch := -0.22
 var _since_hurt := 99.0
 var _since_attack := 99.0
-var _anim := 0.0
 var _punch := 0.0
-var _limbs := {}
+var _air := 0.0
+var _two_hand := false
 var _last_safe := Vector3.ZERO
 var _peak_fall := 0.0
 var _flash := 0.0
-var _body_mats: Array[ShaderMaterial] = []
 
 
 func _ready() -> void:
@@ -194,6 +197,7 @@ func _attack_input() -> void:
 func _after_attack(slot: int) -> void:
 	_since_attack = 0.0
 	_punch = 0.18
+	_two_hand = slot != 0
 	model.rotation.y = _yaw + PI
 	power_used.emit(slot)
 
@@ -262,17 +266,18 @@ func _knock_out() -> void:
 	flying = false
 	hp = 0.0
 	Comic.sfx(get_tree(), global_position + Vector3.UP * 2.5, "K.O.!", Color(1, 1, 1), 160)
-	model.rotation.x = -1.4
-	model.position.y = 0.4
+	model.rotation.x = 0.0
+	avatar.aim_arm(true, Vector3.ZERO, 0.0)
+	avatar.aim_arm(false, Vector3.ZERO, 0.0)
+	avatar.play("knock_down", 0.1)
 	knocked_out.emit()
 	await get_tree().create_timer(3.0).timeout
 	if not is_inside_tree():
 		return
 	downed = false
 	hp = max_hp
-	model.rotation.x = 0.0
-	model.position.y = 0.0
 	global_position = _last_safe + Vector3.UP * 0.5
+	avatar.play_once("get_up", "idle_fight")
 	health_changed.emit(hp, max_hp)
 	Comic.sfx(get_tree(), global_position + Vector3.UP * 2.5, "BACK IN IT!", Game.power_info()["glow"], 100)
 	revived.emit()
@@ -327,81 +332,78 @@ func _build_camera() -> void:
 
 func _build_model() -> void:
 	var info := Game.power_info()
-	var suit: Color = info["suit"]
-	var trim: Color = info["trim"]
 	var glow: Color = info["glow"]
-	var skin := Color(0.92, 0.74, 0.6)
-	model = Node3D.new()
-	add_child(model)
-	# Legs swing from the hips, arms from the shoulders.
-	for side in [-1, 1]:
-		var hip := Node3D.new()
-		hip.position = Vector3(0.2 * side, 0.95, 0)
-		model.add_child(hip)
-		_own(Comic.capsule(hip, 0.15, 0.95, suit.darkened(0.15), Vector3(0, -0.45, 0)))
-		Comic.box(hip, Vector3(0.28, 0.22, 0.4), trim, Vector3(0, -0.88, 0.06))
-		_limbs["leg%d" % side] = hip
-		var shoulder := Node3D.new()
-		shoulder.position = Vector3(0.43 * side, 1.58, 0)
-		model.add_child(shoulder)
-		_own(Comic.capsule(shoulder, 0.12, 0.78, suit, Vector3(0, -0.36, 0)))
-		var fist := Comic.sphere(shoulder, 0.14, trim, Vector3(0, -0.78, 0))
-		var hand_glow := Comic.sphere(fist, 0.1, glow, Vector3.ZERO)
-		hand_glow.material_override = Comic.glow_material(glow)
-		hand_glow.scale = Vector3.ONE * 1.25
-		_limbs["arm%d" % side] = shoulder
-		if side == 1:
-			right_hand = fist
-	_own(Comic.box(model, Vector3(0.78, 0.72, 0.42), suit, Vector3(0, 1.32, 0)))
-	Comic.box(model, Vector3(0.62, 0.2, 0.4), suit.darkened(0.2), Vector3(0, 0.9, 0))
-	Comic.box(model, Vector3(0.8, 0.12, 0.46), trim, Vector3(0, 1.0, 0))
-	var emblem := Comic.box(model, Vector3(0.26, 0.26, 0.06), trim, Vector3(0, 1.42, 0.22))
-	emblem.rotation.z = PI * 0.25
-	Comic.sphere(model, 0.27, skin, Vector3(0, 1.95, 0))
-	Comic.box(model, Vector3(0.5, 0.12, 0.08), trim, Vector3(0, 2.0, 0.24))
-	Comic.box(model, Vector3(0.56, 0.22, 0.5), suit.darkened(0.25), Vector3(0, 2.16, -0.04))
-	if Game.rng.randf() < 0.65:
-		var cape_root := Node3D.new()
-		cape_root.position = Vector3(0, 1.66, -0.24)
-		model.add_child(cape_root)
-		Comic.box(cape_root, Vector3(0.82, 1.35, 0.06), trim if suit.v < 0.35 else suit.darkened(0.35), Vector3(0, -0.68, 0))
-		_limbs["cape"] = cape_root
+	# The look is rolled once per build and kept, so the hero looks the same all session.
+	if not Game.build.has("look") or Game.build.get("look_power", "") != Game.build["primary"]:
+		var l := Avatar.hero_look(Game.build["primary"])
+		if Game.rng.randf() < 0.35:
+			(l["pieces"] as Dictionary).erase("cape")
+		Game.build["look"] = l
+		Game.build["look_power"] = Game.build["primary"]
+		if not Game.build.has("gender"):
+			Game.build["gender"] = "male" if Game.rng.randf() < 0.5 else "female"
+	avatar = Avatar.new()
+	add_child(avatar)
+	avatar.build(Game.build.get("gender", "male"), Game.build["look"])
+	model = avatar
+	right_hand = avatar.bone_node("RightHand")
+	for bone in ["RightHand", "LeftHand"]:
+		var g := Comic.sphere(avatar.bone_node(bone), 0.075, glow, Vector3(0, 0.08, 0))
+		g.material_override = Comic.glow_material(glow)
 
 
 func _animate(delta: float, speed: float) -> void:
+	if downed:
+		return
 	if speed > 0.5 and _since_attack > 0.6:
 		model.rotation.y = lerp_angle(model.rotation.y, atan2(velocity.x, velocity.z), 10.0 * delta)
 	elif _since_attack <= 0.6:
 		model.rotation.y = lerp_angle(model.rotation.y, _yaw + PI, 16.0 * delta)
-	var amount := clampf(speed / WALK, 0.0, 1.4)
-	_anim += delta * (4.0 + speed * 0.9)
-	var swing := sin(_anim) * 0.75 * amount
+	_air = 0.0 if is_on_floor() else _air + delta
+	var lean := 0.0
+	var fly_aim := 0.0
 	if flying:
-		_limbs["leg-1"].rotation.x = lerpf(_limbs["leg-1"].rotation.x, 0.35, 8.0 * delta)
-		_limbs["leg1"].rotation.x = lerpf(_limbs["leg1"].rotation.x, 0.45, 8.0 * delta)
-		model.rotation.x = lerpf(model.rotation.x, clampf(speed / 30.0, 0.0, 0.7), 5.0 * delta)
+		avatar.play("idle_fight", 0.3)
+		lean = clampf(speed / FLY, 0.0, 1.0) * 1.2
+		fly_aim = clampf((speed - 4.0) / 8.0, 0.0, 1.0)
 	elif not is_on_floor():
-		_limbs["leg-1"].rotation.x = lerpf(_limbs["leg-1"].rotation.x, -0.6, 8.0 * delta)
-		_limbs["leg1"].rotation.x = lerpf(_limbs["leg1"].rotation.x, 0.3, 8.0 * delta)
-		model.rotation.x = lerpf(model.rotation.x, 0.0, 8.0 * delta)
+		if velocity.y > 2.0 and _air < 0.6:
+			avatar.play("jump", 0.12)
+		elif _air > 0.45:
+			avatar.play("fall", 0.35)
+	elif busy:
+		match work:
+			"rescue", "cleanup":
+				avatar.play("rescue", 0.3)
+			"serve":
+				avatar.play("thumbs_up", 0.3)
+			_:
+				avatar.play("idle_fight", 0.3)
+	elif speed < 0.6:
+		avatar.play("idle_fight" if _since_attack < 4.0 else "idle", 0.3)
+	elif speed < 3.0:
+		avatar.play("walk", 0.25, clampf(speed / 1.6, 0.6, 1.6))
 	else:
-		_limbs["leg-1"].rotation.x = swing
-		_limbs["leg1"].rotation.x = -swing
-		model.rotation.x = lerpf(model.rotation.x, 0.0, 8.0 * delta)
-	_limbs["arm-1"].rotation.x = -swing * 0.8
-	_limbs["arm1"].rotation.x = -1.55 if _punch > 0.0 or _since_attack < 0.25 else swing * 0.8
-	if _limbs.has("cape"):
-		_limbs["cape"].rotation.x = lerpf(_limbs["cape"].rotation.x, -clampf(speed / 14.0, 0.0, 1.2) - 0.05 * sin(_anim * 0.5), 6.0 * delta)
-	model.position.y = absf(sin(_anim)) * 0.05 * amount if is_on_floor() else 0.0
+		avatar.play("run", 0.2, clampf(speed / 6.0, 0.85, 2.6))
+	model.rotation.x = lerpf(model.rotation.x, lean, 5.0 * delta)
+	# Arms: blasts point at the crosshair, flying punches through the air, repair beams at the job.
+	var blast := clampf(1.0 - (_since_attack - 0.3) / 0.25, 0.0, 1.0)
+	if blast > 0.0:
+		var from := right_hand.global_position
+		avatar.aim_arm(true, aim_point() - from, blast)
+		avatar.aim_arm(false, aim_point() - from, blast if _two_hand else 0.0)
+	elif fly_aim > 0.0:
+		avatar.aim_arm(true, velocity.normalized(), fly_aim)
+		avatar.aim_arm(false, Vector3.ZERO, 0.0)
+	elif busy and (work == "rebuild" or work == "clear"):
+		var to := work_pos + Vector3.UP * 2.0 - global_position - Vector3.UP * 1.4
+		avatar.aim_arm(true, to, 1.0)
+		avatar.aim_arm(false, to, 1.0)
+	else:
+		avatar.aim_arm(true, Vector3.ZERO, 0.0)
+		avatar.aim_arm(false, Vector3.ZERO, 0.0)
 
 
 func _set_flash(on: bool) -> void:
-	for m in _body_mats:
-		if m:
-			m.set_shader_parameter("emission_color", Color(0.9, 0.2, 0.2) if on else Color.BLACK)
-
-
-func _own(mi: MeshInstance3D) -> void:
-	var m: ShaderMaterial = (mi.material_override as ShaderMaterial).duplicate(true)
-	mi.material_override = m
-	_body_mats.append(m)
+	if avatar:
+		avatar.set_flash(on)
