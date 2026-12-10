@@ -45,6 +45,9 @@ var xp := 0
 var level := 1
 var stats: Dictionary = {}
 var district_seed := 0
+## "street" = gang fight then Big Mo; "titan" = a titan attack (the roster rotates).
+var mode := "street"
+var titan_index := 0
 
 
 func _ready() -> void:
@@ -117,7 +120,7 @@ func add_xp(amount: int, from_repair := false) -> int:
 
 
 func reset_stats() -> void:
-	stats = {"xp": 0, "kos": 0, "damage": 0, "floors_rebuilt": 0, "rescued": 0, "cleared": 0, "served": 0, "floors_lost": 0, "level_start": level}
+	stats = {"xp": 0, "kos": 0, "damage": 0, "floors_rebuilt": 0, "rescued": 0, "cleared": 0, "served": 0, "floors_lost": 0, "titan_kills": 0, "level_start": level}
 
 
 func bump(stat: String, amount := 1) -> void:

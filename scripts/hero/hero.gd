@@ -51,6 +51,7 @@ var _two_hand := false
 var _last_safe := Vector3.ZERO
 var _peak_fall := 0.0
 var _flash := 0.0
+var _shake := 0.0
 
 
 func _ready() -> void:
@@ -124,6 +125,9 @@ func _physics_process(delta: float) -> void:
 		_pitch = clampf(_pitch - Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y) * 1.8 * delta * float(absf(Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y)) > 0.15), -1.25, 0.85)
 	pivot.rotation.y = _yaw
 	arm.rotation.x = _pitch
+	_shake = maxf(0.0, _shake - delta * 2.2)
+	camera.h_offset = randf_range(-1.0, 1.0) * _shake * 0.5
+	camera.v_offset = randf_range(-1.0, 1.0) * _shake * 0.5
 	if downed:
 		velocity.x = move_toward(velocity.x, 0.0, 30.0 * delta)
 		velocity.z = move_toward(velocity.z, 0.0, 30.0 * delta)
@@ -281,6 +285,11 @@ func _knock_out() -> void:
 	health_changed.emit(hp, max_hp)
 	Comic.sfx(get_tree(), global_position + Vector3.UP * 2.5, "BACK IN IT!", Game.power_info()["glow"], 100)
 	revived.emit()
+
+
+## Camera shake from stomps and roars; strength about 0..2.
+func shake(strength: float) -> void:
+	_shake = clampf(maxf(_shake, strength), 0.0, 2.0)
 
 
 func heal(amount: float) -> void:

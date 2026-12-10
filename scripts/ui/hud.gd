@@ -363,6 +363,10 @@ func _on_stage(stage: String, title: String, sub: String) -> void:
 			_pop(title)
 		"boss":
 			_pop("BIG MO!")
+		"titan":
+			_event_bar.value = 0.0
+			_event_bar.add_theme_stylebox_override("fill", _fill_style(UIKit.RED))
+			_pop(title + "!")
 		"cleanup":
 			_pop("KNOCKOUT!")
 

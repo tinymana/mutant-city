@@ -47,8 +47,15 @@ func _ready() -> void:
 	_card.add_theme_constant_override("separation", 4)
 	card_box.add_child(_card)
 	_play = UIKit.button("▶  PLAY", UIKit.GOLD, 46)
-	_play.pressed.connect(_start)
+	_play.pressed.connect(func() -> void:
+		Game.mode = "street"
+		_start())
 	side.add_child(_play)
+	var titan := UIKit.button("TITAN TEST: TYRANNOX ATTACKS", Color(0.55, 0.95, 1.0), 30)
+	titan.pressed.connect(func() -> void:
+		Game.mode = "titan"
+		_start())
+	side.add_child(titan)
 	var reroll := UIKit.button("⚡ ROLL A NEW MUTATION", Color(1, 1, 1), 30)
 	reroll.pressed.connect(func() -> void:
 		Game.roll_build()

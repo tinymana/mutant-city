@@ -25,6 +25,7 @@ var threat := 15.0
 var boss: Enemy
 var _queue: Array[String] = []
 var _alive: Array[Enemy] = []
+var titan: Titan
 var _total := 0
 var _done := 0
 var _spawn_t := 0.0
@@ -60,7 +61,7 @@ func _process(delta: float) -> void:
 					_begin_wave(wave + 1)
 				else:
 					_begin_boss()
-		"boss":
+		"boss", "titan":
 			pass
 		"cleanup":
 			_stage_t -= delta
@@ -145,6 +146,50 @@ func _begin_boss() -> void:
 	stage_changed.emit("boss", "BIG MO", "Red Hand boss")
 	caption.emit("It's Big Mo! Dodge the charge, then hit hard!")
 	boss_spawned.emit(boss)
+
+
+## A titan attack instead of the gang: the next titan in the roster rises at the far edge
+## of the district and heads for the hero.
+func start_titan(titan_id := "") -> void:
+	if titan_id == "":
+		titan_id = TitanRoster.next_id()
+	var data: Dictionary = TitanRoster.TITANS[titan_id]
+	stage = "titan"
+	titan = TitanRoster.create(titan_id)
+	titan.hero = hero
+	titan.district = district
+	get_parent().add_child(titan)
+	var spot := _far_spot()
+	titan.global_position = spot
+	titan.look_at(Vector3(hero.global_position.x, spot.y, hero.global_position.z), Vector3.UP, true)
+	titan.health_changed.connect(func(h: float, m: float) -> void: progress_changed.emit(int(m - h), int(m)))
+	titan.caption.connect(func(t: String) -> void: caption.emit(t))
+	titan.died.connect(_titan_down)
+	threat = 100.0
+	district.panic(spot, 90.0)
+	stage_changed.emit("titan", data["name"], "TITAN ATTACK · " + data["title"])
+	progress_changed.emit(0, int(titan.max_hp))
+	caption.emit(data["intro"])
+
+
+func _far_spot() -> Vector3:
+	var best := district.random_street_point()
+	var best_d := 0.0
+	for p in district.intersections:
+		var d := p.distance_to(Vector3(hero.global_position.x, 0, hero.global_position.z))
+		if d > best_d:
+			best_d = d
+			best = p
+	return Vector3(best.x, 0.0, best.z)
+
+
+func _titan_down(t: Titan) -> void:
+	stage = "cleanup"
+	_stage_t = 8.0
+	threat = 10.0
+	var bonus := Game.add_xp(int(t.info.get("xp", 500)))
+	caption.emit("%s is down! +%d XP" % [t.info["name"], bonus])
+	stage_changed.emit("cleanup", "%s IS DOWN!" % t.info["name"], "The whole city saw that")
 
 
 func boss_summon(at: Vector3) -> void:

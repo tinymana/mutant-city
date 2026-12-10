@@ -136,5 +136,28 @@ func _run() -> void:
 	await _frames(5)
 	check(main.hud._debrief.visible, "debrief opens after the repair phase")
 	get_tree().paused = false
+
+	# Titans: one rises, takes hits from powers, flattens buildings and goes down.
+	main.hud._debrief.visible = false
+	hero.global_position = district.hero_spawn
+	var lost_before := int(game.stats["floors_lost"])
+	director.start_titan("tyrannox")
+	var titan: Titan = director.titan
+	check(titan != null and titan.is_inside_tree(), "a titan rises (%s)" % (titan.info["name"] if titan else "none"))
+	await _frames(400)
+	check(titan.state == "walk", "the titan finishes rising and walks (%s)" % titan.state)
+	var hp0 := titan.hp
+	Combat.hit_sphere(hero, titan.bone_pos("chest"), 6.0, {"damage": 100.0, "source": hero}, Combat.ENEMIES)
+	check(titan.hp < hp0, "powers can hurt the titan")
+	hero.global_position = titan.global_position + titan.forward() * 80.0 + Vector3.UP
+	titan._begin("breath")
+	await _frames(400)
+	titan._begin("stomp")
+	await _frames(160)
+	check(int(game.stats["floors_lost"]) > lost_before, "the titan wrecks buildings (%d floors)" % (int(game.stats["floors_lost"]) - lost_before))
+	titan.take_hit({"damage": 9999999.0})
+	await _frames(10)
+	check(titan.dead and int(game.stats["titan_kills"]) == 1, "the titan goes down and counts as a titan kill")
+	check(director.stage == "cleanup", "the director moves on after the titan (%s)" % director.stage)
 	print("PASSED %d  FAILED %d" % [_passed, _failed])
 	get_tree().quit(_failed)
