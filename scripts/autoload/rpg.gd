@@ -767,6 +767,18 @@ func notify_site(m: Dictionary) -> void:
 			finish_mission(k)
 
 
+## It went wrong in there: no pay, and the contact remembers.
+func lose_site(m: Dictionary, why: String) -> void:
+	for k in missions.duplicate():
+		if k["id"] == m["id"]:
+			missions.erase(k)
+	standing[m["contact"]] = maxi(0, int(standing.get(m["contact"], 0)) - 1)
+	Sound.play("lose")
+	feed.emit("Mission failed: %s. %s." % [m["title"], why.capitalize()], Color(1.0, 0.5, 0.4))
+	_dirty = true
+	changed.emit()
+
+
 # --- Missions ---------------------------------------------------------------------
 
 ## The next story chapter you haven't finished ({} when the story is caught up).
@@ -817,12 +829,21 @@ func _from_template(t: Dictionary, contact: String) -> Dictionary:
 		"text": String(t["text"]) % n, "done": "", "xp": int((55 + Game.level * 16) * (0.6 + size * 0.5)), "clout": int((25 + Game.level * 7) * size), "rarity": "uncommon" if size >= 1.0 else ""}
 
 
-const SITE_TITLES := {"museum": "Night at the Museum", "china": "Bull Market", "startup": "Hostile Takeover", "warehouse": "Special Delivery"}
+const SITE_TITLES := {"museum": "Night at the Museum", "china": "Bull Market", "startup": "Hostile Takeover", "warehouse": "Special Delivery", "bank": "Early Withdrawal", "lab": "Side Effects"}
 const SITE_TEXTS := {
-	"museum": "The Red Hand broke into the museum. Go in and stop them. Everything in there is priceless, and they gave me the prices.",
-	"china": "They're shaking down Grandma at the china shop. Stop them. Please, PLEASE watch your elbows.",
-	"startup": "Red Hand are 'acquiring' a tech company. Go negotiate. The fish is named Kevin and he is load-bearing for morale.",
-	"warehouse": "There's a shipment at Pier 13 nobody will admit to. Go in, stop the crew, and try to keep the evidence in one piece.",
+	"museum": "The Encore are 'performing' at the museum. Nobody bought a ticket. Everything in there is priceless, and they gave me the prices.",
+	"china": "The Repo Men are shaking down Grandma at the china shop. Please, PLEASE watch your elbows.",
+	"startup": "The Static are 'acquiring' a tech company. The fish is named Kevin and he is load-bearing for morale.",
+	"warehouse": "The Red Hand have a shipment at Pier 13 nobody will admit to. Try to keep the evidence in one piece.",
+	"bank": "Local 88 tunneled into the bank and came up in the lobby. They say it's a permit issue.",
+	"lab": "The Static took over the laboratory. It's called Definitely Safe, so you can imagine.",
+}
+## The four kinds of indoor job: what's added to the title, and what to do.
+const SITE_KINDS := {
+	"boss": ["", "Go in and flatten whoever's in charge."],
+	"hostages": [", With Hostages", "They've got people tied up in there. Untie every one. Fight or sneak, but a hit breaks your concentration, and don't you dare blast a hostage."],
+	"bombs": [", But It's Ticking", "They left a bomb in every room, all on one timer. Defuse them all. If they go off, somebody has to pay for it, and it's you."],
+	"escape": [", Then Run", "Grab one thing from the last room. The building won't like it. Be out the front door before the roof comes down."],
 }
 
 
@@ -832,9 +853,11 @@ func _site_job(contact: String) -> Dictionary:
 	var th: String = keys[rng.randi_range(0, keys.size() - 1)]
 	var id := "d%d" % _next_id
 	_next_id += 1
-	return {"id": id, "story": false, "title": SITE_TITLES[th], "contact": contact, "event": "site", "filter": "", "count": 1, "have": 0,
-		"text": SITE_TEXTS[th], "done": "", "theme": th, "deposit": 250000,
-		"xp": 90 + Game.level * 24, "clout": 40 + Game.level * 10, "rarity": "uncommon"}
+	var kd: String = JobSite.KINDS[rng.randi_range(0, JobSite.KINDS.size() - 1)]
+	var pay := {"boss": 1.0, "hostages": 1.2, "bombs": 1.35, "escape": 1.3}[kd] as float
+	return {"id": id, "story": false, "kind": kd, "title": SITE_TITLES[th] + str(SITE_KINDS[kd][0]), "contact": contact, "event": "site", "filter": "", "count": 1, "have": 0,
+		"text": "%s %s" % [SITE_TEXTS[th], SITE_KINDS[kd][1]], "done": "", "theme": th, "deposit": 250000,
+		"xp": int((90 + Game.level * 24) * pay), "clout": int((40 + Game.level * 10) * pay), "rarity": "uncommon"}
 
 
 ## The indoor job you've taken on, if any.

@@ -254,7 +254,7 @@ func _choose() -> String:
 	if m == null or not m.get("director"):
 		return "patrol" if m and m.name != "Main" else song
 	if m.life and m.life.site:
-		return "indoor"
+		return "fight" if m.life.site.clock > 0.0 and not m.life.site.done else "indoor"
 	var d: ThreatDirector = m.director
 	match d.stage:
 		"nemesis":

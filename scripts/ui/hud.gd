@@ -216,6 +216,9 @@ func _process(delta: float) -> void:
 		_event_sub.text = "Pinned on you: %s · leaves in %ds" % [Game.money(nm.pinned_total()), int(maxf(0.0, ThreatDirector.NEMESIS_TIME - main.director._event_t))]
 	if main and main.life.site:
 		var st: JobSite = main.life.site
+		_on_prompt(st.prompt, st.prompt_frac)
+		var secs := int(ceil(st.clock))
+		_event_title.text = "%s  %d:%02d" % ["GET OUT!" if st.collapsing else "BOMBS", secs / 60, secs % 60] if st.clock > 0.0 else str(st.theme["name"])
 		_event_bar.value = st.left_fraction()
 		_event_bar.add_theme_stylebox_override("fill", _fill_style(UIKit.RED.lerp(Color(0.35, 0.85, 0.45), st.left_fraction())))
 		_event_sub.text = ("Deposit left: %s of %s" % [Game.money(st.deposit - st.spent), Game.money(st.deposit)]) if st.spent <= st.deposit else "Over by %s!" % Game.money(st.spent - st.deposit)
@@ -461,18 +464,20 @@ func _on_site_opened(st: JobSite) -> void:
 	_event_title.text = st.theme["name"]
 	# The city can wait a few minutes: no new trouble outside while you're in here.
 	main.director.set_process(false)
-	_repair_box.visible = false
 	_boss = null
-	_pop("WATCH THE FURNITURE!")
-	show_caption("You left a %s deposit at the door. What you break comes out of it. Find %s." % [Game.money(st.deposit), st.theme["boss"]], 8.0)
+	_pop({"boss": "WATCH THE FURNITURE!", "hostages": "SAVE THE HOSTAGES!", "bombs": "FIND THE BOMBS!", "escape": "GRAB IT AND GO!"}[st.kind])
+	show_caption("You left a %s deposit at the door. What you break comes out of it. %s." % [Game.money(st.deposit), st.orders()], 8.0)
 	st.finished.connect(func(r: Dictionary) -> void:
 		_pop("GRADE %s: %s" % [r["grade"], r["text"]])
+		if r.get("failed", false):
+			show_caption("Broke %s of a %s deposit. No pay for this one.%s" % [Game.money(r["spent"]), Game.money(r["deposit"]), " The extra goes on your City Debt." if r["over"] > 0 else ""], 8.0)
+			return
 		show_caption("Broke %s of a %s deposit. %s" % [Game.money(r["spent"]), Game.money(r["deposit"]), "The extra goes on your City Debt." if r["over"] > 0 else "The rest is your bonus."], 8.0))
 
 
 func _on_site_closed() -> void:
 	main.director.set_process(true)
-	_repair_box.visible = true
+	_on_prompt("", 0.0)
 	_event_title.text = _site_title
 
 
@@ -959,6 +964,11 @@ func _offer_travel_power() -> void:
 ## The job tracker: the nearest few city jobs with distance and direction, plus any event.
 func _update_jobs() -> void:
 	var lines: Array[String] = []
+	var st: JobSite = main.life.site
+	if st:
+		var way := st.waypoint()
+		_repair_label.text = "INDOOR JOB\n%s%s" % [st.orders(), "\n" + _direction(way) if way != Vector3.ZERO else ""]
+		return
 	var d: ThreatDirector = main.director
 	var ev := d.event_position()
 	if ev != Vector3.ZERO:

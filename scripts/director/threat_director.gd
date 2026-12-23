@@ -39,6 +39,8 @@ var nemesis: Nemesis
 var gang := "red_hand"
 ## Other events since the last nemesis visit (they never come twice in a row).
 var _since_nemesis := 2
+## Whose nemesis is next: {data, owner}.
+var _foe := {}
 var _queue: Array[String] = []
 var _alive: Array[Enemy] = []
 var _total := 0
@@ -117,15 +119,16 @@ func _process(delta: float) -> void:
 func _roll_event() -> String:
 	var total := 0.0
 	var weights := {}
-	# Titans and nemeses are solo for now.
-	var foe := Rpg.next_nemesis() if not Net.active else {}
-	if not foe.is_empty() and int(foe["met"]) == 0:
+	# With friends in town, anybody's nemesis might turn up.
+	_foe = Net.pick_nemesis() if Net.active else {"data": Rpg.next_nemesis(), "owner": 1}
+	var foe: Dictionary = _foe["data"]
+	if not foe.is_empty() and int(foe["met"]) == 0 and (not Net.active or _since_nemesis >= 2):
 		return "nemesis"
 	for k in EVENTS:
 		var e: Array = EVENTS[k]
 		if k == "nemesis" and (foe.is_empty() or _since_nemesis < 2):
 			continue
-		if threat < float(e[3]) or (Net.active and k == "titan"):
+		if threat < float(e[3]):
 			continue
 		var w := float(e[2]) * (1.0 + threat / 50.0 * (0.0 if k == "mugging" else 1.0))
 		weights[k] = w
@@ -452,6 +455,9 @@ func start_titan(titan_id := "") -> void:
 	titan = TitanRoster.create(titan_id)
 	titan.hero = hero
 	titan.district = district
+	# More heroes, more titan.
+	titan.max_hp *= 1.0 + 0.6 * maxi(0, Net.players.size() - 1)
+	titan.hp = titan.max_hp
 	get_parent().add_child(titan)
 	var spot := _far_spot()
 	titan.global_position = spot
@@ -464,6 +470,8 @@ func start_titan(titan_id := "") -> void:
 	stage_changed.emit("titan", data["name"], "TITAN ATTACK · " + data["title"])
 	progress_changed.emit(0, int(titan.max_hp))
 	caption.emit(data["intro"])
+	titan.pick_quarry()
+	Net.titan_rises(titan)
 
 
 func _far_spot() -> Vector3:
@@ -478,6 +486,7 @@ func _far_spot() -> Vector3:
 
 
 func _titan_down(t: Titan) -> void:
+	Net.titan_died(t)
 	stage = "cleanup"
 	_stage_t = 10.0
 	threat = 10.0
@@ -493,10 +502,14 @@ func _titan_down(t: Titan) -> void:
 # --- The arch-nemesis ---------------------------------------------------------------
 
 func _nemesis_arrives() -> void:
-	var d := Rpg.next_nemesis()
+	if _foe.is_empty() or (_foe["data"] as Dictionary).is_empty():
+		_foe = Net.pick_nemesis() if Net.active else {"data": Rpg.next_nemesis(), "owner": 1}
+	var d: Dictionary = _foe["data"]
 	if d.is_empty():
 		d = Nemesis.roll([], Rpg.rng)
 	nemesis = Nemesis.new()
+	nemesis.owner_peer = int(_foe["owner"])
+	_foe = {}
 	nemesis.prepare(d, hero, district)
 	get_parent().add_child(nemesis)
 	nemesis.global_position = _hot_spot + Vector3.UP * 0.5
@@ -515,8 +528,10 @@ func _nemesis_arrives() -> void:
 		if not g.is_empty():
 			line += ", and %s" % Nemesis.GADGETS[g[g.size() - 1]]
 		line += "."
-		if int(d["learned"]) >= 0 and d["learned_set"] == Game.build["primary"]:
+		if nemesis.owner_peer == Net.my_id() and int(d["learned"]) >= 0 and d["learned_set"] == Game.build["primary"]:
 			line += " They came prepared for %s." % hero.powers.slots[int(d["learned"])]["name"]
+	if Net.active and Net.players.size() > 1:
+		line = "%s is %s's arch-nemesis, but they brought invoices for everyone." % [d["name"], str(Net.players.get(nemesis.owner_peer, {"name": "somebody"})["name"])]
 	d["met"] = int(d["met"]) + 1
 	Rpg._dirty = true
 	caption.emit(line)
@@ -535,7 +550,9 @@ func _nemesis_down() -> void:
 	var n := nemesis
 	var d := n.data
 	var torn := n.tear_up()
-	var jailed := Rpg.nemesis_beaten(d, n.last_slot)
+	var mine := n.owner_peer == Net.my_id()
+	var jailed := Rpg.nemesis_beaten(d, n.last_slot) if mine else int(d["beaten"]) + 1 >= Nemesis.STRIKES
+	Net.nemesis_over(n, true)
 	stage = "cleanup"
 	_stage_t = 7.0
 	threat = maxf(0.0, threat - 25.0)
@@ -557,6 +574,7 @@ func _nemesis_escapes() -> void:
 	var d := nemesis.data
 	var stuck := nemesis.pinned_total()
 	_alive.erase(nemesis)
+	Net.nemesis_over(nemesis, false)
 	nemesis.escape()
 	d["escaped"] = int(d["escaped"]) + 1
 	Rpg._dirty = true
@@ -566,7 +584,12 @@ func _nemesis_escapes() -> void:
 	_remove_beacon()
 	Game.bump("nemesis_escaped")
 	Game.stats["nemesis_name"] = d["name"]
-	caption.emit("%s got away%s" % [d["name"], (" and stuck you with %s." % Game.money(stuck)) if stuck > 0 else ". At least you don't owe anything new."])
+	if Net.active and Net.players.size() > 1:
+		caption.emit("%s got away, and the bills are staying." % d["name"])
+		if stuck > 0:
+			Rpg.feed.emit("%s stuck you with %s." % [d["name"], Game.money(stuck)], Color(1.0, 0.6, 0.5))
+	else:
+		caption.emit("%s got away%s" % [d["name"], (" and stuck you with %s." % Game.money(stuck)) if stuck > 0 else ". At least you don't owe anything new."])
 	stage_changed.emit("cleanup", "THEY GOT AWAY", "The bill is in the mail")
 	_clear_helpers()
 	event_ended.emit("nemesis", false)

@@ -21,6 +21,14 @@ var mat: ShaderMaterial
 ## Bones nearest these get double damage (the head, usually).
 var weak_bones: Array[String] = []
 
+## Co-op. A puppet is a titan the host's machine is running; ours acts out the same moves.
+var puppet := false
+## Who it's after right now (with friends around, it changes its mind).
+var quarry: Hero
+var _net_pos := Vector3.ZERO
+var _net_yaw := 0.0
+var _net_speed := 0.0
+
 var _bones := {}
 var _rest := {}
 var _hitboxes: Array = []
@@ -151,7 +159,7 @@ func plow(delta: float, points: Array, radius: float) -> void:
 		return
 	_plow_t = 0.15
 	for p in points:
-		Combat.hit_sphere(self, p, radius, {"damage": 45.0, "source": self, "building": 3.0, "push": 8.0}, Combat.WORLD | Combat.PROPS)
+		smash(p, radius, {"damage": 45.0, "source": self, "building": 3.0, "push": 8.0}, Combat.WORLD | Combat.PROPS)
 
 
 func shake(at: Vector3, strength: float) -> void:
@@ -172,8 +180,63 @@ func hit_point(center: Vector3) -> Vector3:
 	return best
 
 
+## Every blow a titan lands goes through here. On a friend's screen it's only for show:
+## the host's machine decides what got hit.
+func smash(at: Vector3, radius: float, hit: Dictionary, mask: int) -> void:
+	if not puppet:
+		Combat.hit_sphere(self, at, radius, hit, mask)
+
+
+## Goes after somebody still standing: usually the closest, sometimes whoever it likes.
+func pick_quarry() -> void:
+	quarry = hero
+	if not Net.hosting:
+		return
+	var up: Array = []
+	for h in get_tree().get_nodes_in_group("heroes"):
+		if h is Hero and not (h as Hero).downed and (h as Hero).global_position.x < 2000.0:
+			up.append(h)
+	if up.is_empty():
+		return
+	up.sort_custom(func(a: Hero, b: Hero) -> bool: return a.global_position.distance_to(global_position) < b.global_position.distance_to(global_position))
+	quarry = up[0] if randf() < 0.55 else up.pick_random()
+
+
+## The host's titan is here, facing there, with this much left.
+func hear(pos: Vector3, yaw: float, speed: float, left: float, who: Hero) -> void:
+	_net_pos = pos
+	_net_yaw = yaw
+	_net_speed = speed
+	quarry = who
+	var now := max_hp * left
+	if now < hp - 0.5:
+		mat.set_shader_parameter("flash", Color(0.5, 0.5, 0.5))
+		_flash = 0.07
+		rocked(hp - now)
+	hp = now
+
+
+func _follow(delta: float) -> void:
+	_net_pos += Vector3(sin(_net_yaw), 0, cos(_net_yaw)) * _net_speed * delta
+	global_position = global_position.lerp(_net_pos, 1.0 - exp(-3.0 * delta)) if global_position.distance_to(_net_pos) < 40.0 else _net_pos
+	rotation.y = lerp_angle(rotation.y, _net_yaw, 1.0 - exp(-4.0 * delta))
+
+
+func rocked(_damage: float) -> void:
+	pass
+
+
 func take_hit(hit: Dictionary) -> void:
 	if dead:
+		return
+	if puppet:
+		if Combat.by_hero(hit):
+			var pd := float(hit.get("damage", 0.0))
+			var pat: Vector3 = hit.get("point", global_position)
+			last_hit = pat
+			Game.bump("damage", int(pd))
+			Comic.number(get_tree(), pat + Vector3.UP * 1.5, int(round(pd)), pd >= 40.0, Color(1, 1, 1))
+			Net.hit_titan(pd, pat, hit.has("freeze") or hit.has("stun"))
 		return
 	var d := float(hit.get("damage", 0.0))
 	var at: Vector3 = hit.get("point", global_position)

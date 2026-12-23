@@ -5,8 +5,13 @@ extends CharacterBody3D
 ## rubble until a hero digs them out in the repair phase.
 
 signal rescued
+## A tied-up hostage caught your blast.
+signal struck
 
 var trapped := false
+## Held hostage indoors: stands still until you untie them.
+var tied := false
+var _struck_t := 0.0
 var saved := false
 var home := Vector3.ZERO
 var avatar: Avatar
@@ -70,7 +75,7 @@ func set_hurt() -> void:
 
 
 func panic(from: Vector3) -> void:
-	if trapped or saved:
+	if trapped or saved or tied:
 		return
 	_flee_from = from
 	_flee_time = 4.0
@@ -150,7 +155,10 @@ func drop(vel: Vector3) -> void:
 
 ## Caught in a hero's blast: knocked flat, and the city won't forget it.
 func take_hit(info: Dictionary) -> void:
-	if held or trapped or avatar.ragdolling or not Combat.by_hero(info):
+	if tied and Combat.by_hero(info) and _t > _struck_t:
+		_struck_t = _t + 1.0
+		struck.emit()
+	if held or tied or trapped or avatar.ragdolling or not Combat.by_hero(info):
 		return
 	var kb: Vector3 = info.get("knockback", Vector3.ZERO)
 	var away: Vector3 = global_position - info.get("point", global_position) + Vector3.UP * 0.5
@@ -167,7 +175,7 @@ func take_hit(info: Dictionary) -> void:
 
 ## Hit by falling concrete.
 func crushed(by_hero: bool, from: Vector3) -> void:
-	if held or trapped or saved or avatar.ragdolling:
+	if held or tied or trapped or saved or avatar.ragdolling:
 		return
 	if by_hero:
 		Game.hurt_residents(1)

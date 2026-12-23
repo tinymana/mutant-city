@@ -161,8 +161,8 @@ func _process(delta: float) -> void:
 		return
 	if site:
 		if site.at_exit() and not hero.downed:
-			hint = "E: LEAVE" if site.done else "E: WALK OUT (YOU PAY FOR WHAT YOU BROKE)"
-			if Input.is_action_just_pressed("interact"):
+			hint = "" if site.collapsing else "E: LEAVE" if site.done else "E: WALK OUT (YOU PAY FOR WHAT YOU BROKE)"
+			if Input.is_action_just_pressed("interact") and not site.collapsing:
 				site.leave()
 		return
 	refresh_door()

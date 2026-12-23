@@ -129,6 +129,8 @@ func _physics_process(delta: float) -> void:
 			_do_snatch(delta)
 		"dying":
 			_do_dying(delta)
+	if puppet and not dead and state != "rise":
+		_follow(delta)
 	if not _ragdolling:
 		_aim_head(target, delta)
 		_apply_pose(delta)
@@ -139,6 +141,8 @@ func _physics_process(delta: float) -> void:
 
 
 func _target_pos() -> Vector3:
+	if quarry and is_instance_valid(quarry):
+		return quarry.global_position
 	if hero and is_instance_valid(hero):
 		return hero.global_position
 	return global_position + forward() * 20.0
@@ -182,6 +186,8 @@ func _do_walk(delta: float, target: Vector3) -> void:
 	global_position += forward() * _speed * delta
 	_keep_in_city()
 	plow(delta, [bone_pos("chest") + forward() * 4.0, bone_pos("shin_L"), bone_pos("shin_R"), bone_pos("spine1") + forward() * 5.0, bone_pos("tail2")], 8.0)
+	if puppet:
+		return
 	_move_cd -= delta
 	if _move_cd <= 0.0:
 		var behind := absf(off) > 1.9
@@ -206,6 +212,8 @@ func _do_walk(delta: float, target: Vector3) -> void:
 func _begin(s: String) -> void:
 	_set_state(s)
 	_move_cd = randf_range(5.0, 8.0)
+	if s != "roar":
+		pick_quarry()
 	match s:
 		"breath":
 			caption.emit("Its back is glowing! Get out of the beam's path!")
@@ -217,6 +225,34 @@ func _begin(s: String) -> void:
 			caption.emit("It's going for a car!")
 		"snatch":
 			_rescue = 0.0
+	Net.titan_does(self, s, _sweep, _prey)
+
+
+## The host's titan started a move: act it out here.
+func act(s: String, sweep: float, prey: Node3D) -> void:
+	if dead:
+		return
+	if _held and s != "roar":
+		_let_go(false)
+	model.position.y = 0.0
+	if state == "rise":
+		_plant_feet()
+	_set_state(s)
+	_sweep = sweep
+	_prey = prey
+	if s == "breath":
+		Comic.sfx(get_tree(), bone_pos("head") + Vector3.UP * 6.0, "VRRRMMMMM…", info.get("glow", Color(0.3, 0.9, 1.0)), 130)
+
+
+## Joining halfway through: it's already up and walking.
+func already_up() -> void:
+	model.position.y = 0.0
+	_plant_feet()
+	_set_state("walk")
+
+
+func rocked(damage: float) -> void:
+	_flinch = clampf(_flinch + damage / 120.0, 0.0, 1.0)
 
 
 func _do_roar(delta: float) -> void:
@@ -251,7 +287,7 @@ func _do_swipe(delta: float) -> void:
 		if _hit_t <= 0.0:
 			_hit_t = 0.08
 			for b in ["tail2", "tail3", "tail4", "tail5", "tail6"]:
-				Combat.hit_sphere(self, bone_pos(b), 6.5, {"damage": 55.0, "source": self, "building": 3.5, "push": 24.0, "pop": 8.0}, Combat.ENEMY_TARGETS)
+				smash(bone_pos(b), 6.5, {"damage": 55.0, "source": self, "building": 3.5, "push": 24.0, "pop": 8.0}, Combat.ENEMY_TARGETS)
 	if state_t > 0.55 and state_t - delta <= 0.55:
 		Comic.sfx(get_tree(), bone_pos("tail4") + Vector3.UP * 5.0, "WHOOOSH!", Color(0.9, 0.95, 1.0), 140)
 	if state_t > T:
@@ -280,7 +316,7 @@ func _do_stomp(delta: float) -> void:
 		Comic.ring(get_tree(), p, 12.0, Color(1.0, 0.85, 0.5), 0.35)
 		Comic.burst(get_tree(), p, Color(0.62, 0.56, 0.5), 40, 18.0, 2.2, 1.0)
 		Comic.sfx(get_tree(), p + Vector3.UP * 8.0, "KA-THOOOOM!", Color(1.0, 0.45, 0.25), 200)
-		Combat.hit_sphere(self, p, 18.0, {"damage": 45.0, "source": self, "building": 3.0, "push": 26.0, "pop": 11.0}, Combat.ENEMY_TARGETS)
+		smash(p, 18.0, {"damage": 45.0, "source": self, "building": 3.0, "push": 26.0, "pop": 11.0}, Combat.ENEMY_TARGETS)
 		shake(p, 1.6)
 	if state_t > 2.1:
 		_set_state("walk")
@@ -314,7 +350,7 @@ func _do_breath(delta: float, target: Vector3) -> void:
 			var steps := int(mouth.distance_to(end) / 6.0)
 			for i in range(2, steps + 1):
 				var p := mouth.lerp(end, float(i) / steps)
-				Combat.hit_sphere(self, p, 3.6, {"damage": 22.0, "source": self, "building": 2.5, "burn": 6.0, "push": 6.0}, Combat.ENEMY_TARGETS)
+				smash(p, 3.6, {"damage": 22.0, "source": self, "building": 2.5, "burn": 6.0, "push": 6.0}, Combat.ENEMY_TARGETS)
 			Comic.burst(get_tree(), end, glow, 6, 8.0, 1.0, 0.5)
 		if state_t - delta <= 2.2:
 			Comic.sfx(get_tree(), mouth + Vector3.UP * 5.0, "VWOOOOOOSH!", glow, 200)
@@ -435,8 +471,9 @@ func _do_grab_car(delta: float, target: Vector3) -> void:
 		_held = null
 		var from := car.global_position
 		var aim := target
-		if hero and is_instance_valid(hero):
-			aim += hero.velocity * 0.6
+		var who: Hero = quarry if is_instance_valid(quarry) else hero
+		if is_instance_valid(who):
+			aim += who.velocity * 0.6
 		var g := float(ProjectSettings.get_setting("physics/3d/default_gravity", 9.8))
 		var flat := Vector3(aim.x - from.x, 0, aim.z - from.z)
 		var t := clampf(flat.length() / 34.0, 0.8, 2.4)
@@ -505,7 +542,9 @@ func _let_go(rescued: bool) -> void:
 		if victim is Civilian:
 			Game.bump("rescued")
 			Game.add_xp(30)
-		_begin("roar")
+		if not puppet:
+			Net.titan_drops()
+			_begin("roar")
 
 
 func _show_beam(from: Vector3, to: Vector3) -> void:
@@ -706,9 +745,9 @@ func _footfall(leg: String) -> void:
 	Comic.burst(get_tree(), p, Color(0.62, 0.56, 0.5), 16, 9.0, 1.4, 0.7)
 	if randf() < 0.35:
 		Comic.sfx(get_tree(), p + Vector3.UP * 5.0, ["BOOM!", "THOOM!", "KRUNCH!"].pick_random(), Color(0.95, 0.8, 0.6), 120)
-	if get_tree().current_scene and get_tree().current_scene.get("district"):
+	if not puppet and get_tree().current_scene and get_tree().current_scene.get("district"):
 		Crater.make(get_tree().current_scene.district, Vector3(p.x, 0.0, p.z), 4.0, false)
-	Combat.hit_sphere(self, p, 8.5, {"damage": 25.0, "source": self, "building": 2.5, "push": 14.0, "pop": 6.0}, Combat.ENEMY_TARGETS)
+	smash(p, 8.5, {"damage": 25.0, "source": self, "building": 2.5, "push": 14.0, "pop": 6.0}, Combat.ENEMY_TARGETS)
 	shake(p, 0.6)
 
 
@@ -845,7 +884,7 @@ func _crush(delta: float) -> void:
 	for pb in _bodies:
 		var v := pb.linear_velocity.length()
 		if v > 5.0:
-			Combat.hit_sphere(self, pb.global_position, 7.0, {"damage": 12.0 * v, "source": self, "building": 3.0, "push": v, "pop": 3.0}, Combat.WORLD | Combat.PROPS | Combat.HERO)
+			smash(pb.global_position, 7.0, {"damage": 12.0 * v, "source": self, "building": 3.0, "push": v, "pop": 3.0}, Combat.WORLD | Combat.PROPS | Combat.HERO)
 	var chest := bone_pos("chest")
 	if not _landed and state_t > 1.5 and chest.y < global_position.y + 10.0:
 		_landed = true

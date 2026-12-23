@@ -5,6 +5,9 @@ extends StaticBody3D
 
 signal smashed(cost: int, item: String, mine: bool)
 
+## Part of something bigger (a bomb): no label of its own.
+var quiet := false
+
 var item := ""
 var cost := 0
 var hp := 20.0

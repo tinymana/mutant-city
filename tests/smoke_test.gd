@@ -644,6 +644,7 @@ func _run() -> void:
 		check(Rpg.SITE_TITLES.has(th) and Rpg.SITE_TEXTS.has(th), "indoor job %s has a story" % th)
 	Rpg.missions.clear()
 	var sj: Dictionary = Rpg.offers_for("Dottie Marlowe").filter(func(o: Dictionary) -> bool: return o["event"] == "site")[0]
+	sj["kind"] = "boss"
 	check(Rpg.accept(sj), "a contact offers an indoor job")
 	await _frames(5)
 	check(main.life.door != null, "its door shows up in the district")
@@ -670,6 +671,62 @@ func _run() -> void:
 	inside.leave()
 	await _frames(10)
 	check(main.life.site == null and hero.global_position.distance_to(street) < 6.0, "you come back out where you went in (%s, was %s)" % [hero.global_position, street])
+	# The other three kinds of job, each finished properly, then botched.
+	for kd in ["hostages", "bombs", "escape"]:
+		for botch in [false, true]:
+			for th in (["museum", "bank", "lab"] if not botch else ["china"]):
+				var jm: Dictionary = Rpg._site_job("Dottie Marlowe")
+				jm["kind"] = kd
+				jm["theme"] = th
+				Rpg.missions.clear()
+				Rpg.accept(jm)
+				var js: JobSite = main.life.enter_site()
+				hero.hp = hero.max_hp
+				hero.downed = false
+				await _frames(24)
+				for e in js.enemies:
+					e.set_physics_process(false)
+				var ok_spots := js.goals.size() == (1 if kd == "escape" else js.rooms)
+				for g in js.goals:
+					ok_spots = ok_spots and js.room_of(g["pos"]) >= 0
+				check(ok_spots and hero.is_on_floor() and main.hud._repair_label.text.contains("INDOOR"), "%s at the %s: %d things to do, %d rooms %s" % [kd, th, js.goals.size(), js.rooms, js.cells])
+				var pay0 := Rpg.clout
+				var fin0 := Rpg.missions_finished
+				if botch:
+					match kd:
+						"hostages":
+							(js.goals[0]["node"] as Civilian).take_hit({"damage": 10.0, "source": hero})
+							check(js.spent == 40000, "blasting a hostage costs you")
+							js.leave()
+						"bombs":
+							js.clock = 0.02
+							await _frames(6)
+							check(js._failed and js.spent == 250000 + 60000 * js.rooms and Rpg.site_mission().is_empty() and Rpg.missions_finished == fin0, "bombs going off fails the job and bills you (%s, clout %d to %d, %s)" % [game.money(js.spent), pay0, Rpg.clout, js._failed])
+							js.leave()
+						"escape":
+							js.complete(js.goals[0])
+							js.clock = 0.02
+							await _frames(6)
+							check(main.life.site == null and Rpg.site_mission().is_empty(), "too slow: buried, dug out, no pay")
+				else:
+					if kd == "hostages":
+						# The real way: walk up and hold E.
+						hero.global_position = (js.goals[0]["pos"] as Vector3) + Vector3(-1.6, 0.2, 0)
+						hero.velocity = Vector3.ZERO
+						Input.action_press("interact")
+						await _frames(130)
+						Input.action_release("interact")
+						check(js.goals[0]["done"], "holding E unties a hostage")
+					for g in js.goals:
+						js.complete(g)
+					if kd == "escape":
+						check(js.collapsing and js.clock > 20.0, "grabbing the loot brings the house down")
+						await _frames(100)
+						hero.global_position = js.exit_pos + Vector3(1.5, 0.2, 0)
+						await _frames(4)
+					check(js.done and not js._failed and Rpg.clout > pay0 and Rpg.site_mission().is_empty(), "%s: done and paid" % kd)
+					js.leave()
+				await _frames(6)
 	check(Rpg.badges.is_empty() or Rpg.title != "", "a first badge becomes your title")
 	Rpg.tally("smashed", 40)
 	check(Rpg.badges.has("b_smash"), "badges are earned")

@@ -45,6 +45,8 @@ const MEMOS := [
 
 var data := {}
 var decoy := false
+## Co-op: whose nemesis this is (everyone gets to deal with them).
+var owner_peer := 1
 ## What got pinned on you this fight: cash and trust from invoices, plus the framed wrecks.
 var pinned_cash := 0
 var pinned_trust := 0.0
@@ -93,6 +95,35 @@ func prepare(d: Dictionary, h: Hero, dist: District, fake := false) -> void:
 	if fake:
 		max_hp = 1.0
 	hp = max_hp
+
+
+func net_extra() -> Dictionary:
+	return {"name": data["name"], "seed": data["seed"], "beaten": data["beaten"], "gadgets": data["gadgets"], "learned": data["learned"], "learned_set": data["learned_set"], "decoy": decoy, "owner": owner_peer}
+
+
+## A nemesis described by another player's machine. {} if it makes no sense.
+static func from_net(d: Dictionary) -> Dictionary:
+	for w in WHO:
+		if w[0] == str(d.get("name", "")):
+			var g: Array = []
+			for k in d.get("gadgets", []):
+				if GADGETS.has(k):
+					g.append(k)
+			return {"name": w[0], "body": w[1], "grudge": w[2], "seed": int(d.get("seed", 1)), "beaten": clampi(int(d.get("beaten", 0)), 0, STRIKES), "escaped": 0,
+				"met": int(d.get("met", 1)), "gadgets": g, "learned": int(d.get("learned", -1)), "learned_set": str(d.get("learned_set", ""))}
+	return {}
+
+
+## With friends around, nobody's paperwork is safe.
+func _nearest_hero() -> void:
+	if is_instance_valid(target) and not target.downed and randf() > 0.12:
+		return
+	var up: Array = []
+	for h in get_tree().get_nodes_in_group("heroes"):
+		if h is Hero and not (h as Hero).downed and (h as Hero).global_position.distance_to(global_position) < 70.0:
+			up.append(h)
+	if not up.is_empty():
+		target = up.pick_random()
 
 
 func has_gadget(g: String) -> bool:
@@ -146,7 +177,9 @@ func _decide(delta: float) -> Vector3:
 	_taunt_t -= delta
 	if _taunt_t <= 0.0 and not decoy:
 		_taunt_t = randf_range(6.0, 10.0)
-		Comic.sfx(get_tree(), _head(), TAUNTS.pick_random(), Color(1.0, 0.6, 0.9), 70)
+		var line := randi() % TAUNTS.size()
+		Comic.sfx(get_tree(), _head(), TAUNTS[line], Color(1.0, 0.6, 0.9), 70)
+		Net.foe_act(self, "taunt", Vector3.ZERO, line)
 	if _wind > 0.0:
 		_tick_frame(delta)
 		return Vector3.ZERO
@@ -190,8 +223,13 @@ func _invoices() -> void:
 	var from := global_position + Vector3.UP * 1.5 * float(cfg["scale"])
 	var aim := (target.global_position + Vector3.UP * 1.0 + target.velocity * 0.25 - from).normalized()
 	_swing(aim, 0.35, false)
-	for k in ([0.0] if decoy else ([-0.13, 0.0, 0.13] if not _half else [-0.26, -0.13, 0.0, 0.13, 0.26])):
-		var p := Projectile.launch(get_tree().current_scene, from, aim.rotated(Vector3.UP, k) * 27.0, Color(1.0, 0.96, 0.85), 0.22, Combat.HERO | Combat.WORLD, _invoice_hit, 0.0, [get_rid()])
+	Net.foe_act(self, "invoice", aim, 1.0 if _half else 0.0)
+	_throw_bills(from, aim, _half, _invoice_hit)
+
+
+func _throw_bills(from: Vector3, aim: Vector3, many: bool, on_hit: Callable) -> void:
+	for k in ([0.0] if decoy else ([-0.13, 0.0, 0.13] if not many else [-0.26, -0.13, 0.0, 0.13, 0.26])):
+		var p := Projectile.launch(get_tree().current_scene, from, aim.rotated(Vector3.UP, k) * 27.0, Color(1.0, 0.96, 0.85), 0.22, Combat.HERO | Combat.WORLD, on_hit, 0.0, [get_rid()])
 		var paper := BoxMesh.new()
 		paper.size = Vector3(0.5, 0.04, 0.7)
 		(p.get_child(0) as MeshInstance3D).mesh = paper
@@ -208,8 +246,18 @@ func _invoice_hit(p: Vector3, c: Object) -> void:
 	# Dodging works on paperwork too.
 	var dodged := h._iframes > 0.0
 	h.take_hit({"damage": float(cfg["dmg"]) * (0.2 if decoy else 0.45), "source": self})
-	if dodged or decoy:
+	if decoy:
 		return
+	if h is RemoteHero:
+		# Their machine knows whether they dodged, and whose debt it is.
+		Net.bill((h as RemoteHero).peer, self, INVOICE, 0.8, "invoice", p, null)
+		return
+	if dodged:
+		return
+	pin_invoice(p)
+
+
+func pin_invoice(p: Vector3) -> void:
 	Sound.at("stamp", p)
 	var owed0 := Game.owed
 	var trust0 := Game.trust
@@ -240,6 +288,7 @@ func _pick_frame() -> Node3D:
 
 
 func _start_frame(t: Node3D) -> void:
+	Net.foe_act(self, "frame", t.global_position, 2.2, true)
 	_wind = 2.2
 	_wind_hits = 0.0
 	_wind_target = t
@@ -289,12 +338,51 @@ func _tick_frame(delta: float) -> void:
 		cost = (t as Car).wreck_cost
 		trust_cost = (t as Car).wreck_trust
 	t.take_hit({"damage": 9999.0, "source": self, "knockback": Vector3.UP * 6.0, "point": global_position})
+	if target is RemoteHero:
+		Net.bill((target as RemoteHero).peer, self, cost, trust_cost, "framed", at, t)
+		return
 	Game.cause_damage(cost, trust_cost, at, "framed", t)
 	if t.has_meta("blame"):
 		framed.append(t)
 
 
+## What they're doing on the host's machine, shown on ours.
+func perform(act: String, a: Vector3, b: float) -> void:
+	match act:
+		"taunt":
+			Comic.sfx(get_tree(), _head(), TAUNTS[clampi(int(b), 0, TAUNTS.size() - 1)], Color(1.0, 0.6, 0.9), 70)
+		"invoice":
+			_throw_bills(global_position + Vector3.UP * 1.5 * float(cfg["scale"]), a, b > 0.5, func(_p: Vector3, _c: Object) -> void: pass)
+		"frame":
+			var mark := Node3D.new()
+			get_tree().current_scene.add_child(mark)
+			mark.global_position = a
+			get_tree().create_timer(b + 0.2).timeout.connect(mark.queue_free)
+			_start_frame(mark)
+		"foiled":
+			foil()
+		_:
+			super.perform(act, a, b)
+
+
+func _puppet_step(delta: float) -> void:
+	super._puppet_step(delta)
+	if _wind <= 0.0:
+		return
+	_wind -= delta
+	if _wind <= 0.0 or not is_instance_valid(_wind_target) or not is_instance_valid(_wind_label):
+		_end_frame()
+		return
+	_wind_label.global_position = _head() + Vector3.UP * 0.7
+	_wind_label.text = "FRAME-UP! STOP THEM! %d" % int(ceil(_wind))
+	_wind_ring -= delta
+	if _wind_ring <= 0.0:
+		_wind_ring = 0.55
+		Comic.ring(get_tree(), _wind_target.global_position, 4.0, Color(1.0, 0.4, 0.8), 0.5)
+
+
 func foil() -> void:
+	Net.foe_act(self, "foiled", Vector3.ZERO, 0.0, true)
 	_end_frame()
 	_busy = 1.4
 	_attack_cd = 1.6
@@ -319,14 +407,14 @@ func take_hit(info: Dictionary) -> void:
 		return
 	# They remember which power beat them last time, and came dressed for it.
 	var learned := int(data.get("learned", -1))
-	if learned >= 0 and Combat.by_hero(info) and int(info.get("slot", -9)) == learned and data.get("learned_set", "") == Game.build["primary"]:
+	if learned >= 0 and Net.my_id() == owner_peer and Combat.by_hero(info) and int(info.get("slot", -9)) == learned and data.get("learned_set", "") == Game.build["primary"]:
 		info = info.duplicate()
 		info["damage"] = float(info.get("damage", 0.0)) * 0.5
 		if randf() < 0.3:
 			Comic.sfx(get_tree(), _head(), "SAW THAT COMING!", Color(1.0, 0.6, 0.9), 70)
 	var before := hp
 	super.take_hit(info)
-	if dead:
+	if dead or puppet:
 		return
 	if _wind > 0.0:
 		_wind_hits += before - hp
@@ -346,6 +434,7 @@ func _second_half() -> void:
 		says.emit("Which one of us is real? Legally, all of us!")
 		for k in 2:
 			var d := Nemesis.new()
+			d.owner_peer = owner_peer
 			d.prepare(data, target, district, true)
 			get_parent().add_child(d)
 			d.global_position = global_position + Vector3(4.0 * (k * 2 - 1), 0.4, randf_range(-3.0, 3.0))
@@ -359,6 +448,7 @@ func _die(award: bool) -> void:
 	_end_frame()
 	if decoy:
 		dead = true
+		Net.foe_died(self)
 		remove_from_group("enemies")
 		Comic.sfx(get_tree(), _head(), "FAKE!", Color(1.0, 0.95, 0.8), 100)
 		Comic.burst(get_tree(), global_position + Vector3.UP, Color(1.0, 0.96, 0.85), 26, 7.0, 0.3, 0.6)

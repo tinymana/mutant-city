@@ -1,7 +1,8 @@
 extends Node
 ## Co-op: play the same city with friends (up to 8). One player hosts. The host's machine
 ## runs the villains and the events; everyone runs their own hero; anything that breaks or
-## gets fixed is told to everybody. Your bill, trust, debt, missions and loot stay your own.
+## gets fixed is told to everybody. Titans and arch-nemeses are shared fights: the host runs
+## them, but whatever a nemesis pins on you goes on your own bill. Your bill, trust, debt, missions and loot stay your own.
 ## Traffic and residents are local to each player for now.
 
 signal lobby_changed
@@ -11,7 +12,7 @@ const PORT := 24642
 const BEACON_PORT := 24643
 const MAX_PLAYERS := 8
 ## Players must run the same version.
-const VERSION := 2
+const VERSION := 3
 
 var active := false
 var hosting := false
@@ -32,6 +33,9 @@ var _udp: PacketPeerUDP
 var _beat := 0.0
 var _hero_t := 0.0
 var _foe_t := 0.0
+## Damage to buildings, added up and sent ten times a second (a titan breaks a lot).
+var _floors := {}
+var _floor_t := 0.0
 var _upnp: Thread
 var _ready_peers := {}
 
@@ -48,6 +52,10 @@ func _ready() -> void:
 	multiplayer.server_disconnected.connect(func() -> void: _host_gone("The host left."))
 
 
+func my_id() -> int:
+	return multiplayer.get_unique_id() if active else 1
+
+
 func client() -> bool:
 	return active and not hosting
 
@@ -55,7 +63,8 @@ func client() -> bool:
 func _me() -> Dictionary:
 	var b: Dictionary = Game.build
 	return {"name": Game.hero_name() if Game.hero_name() != "" else "Hero", "look": b.get("look", {}) if not Game.has_hero() else Game.hero["look"],
-		"gender": Game.hero.get("gender", "male") if Game.has_hero() else b.get("gender", "male"), "power": b["primary"], "movement": b["movement"], "level": Game.level, "role": Rpg.role}
+		"gender": Game.hero.get("gender", "male") if Game.has_hero() else b.get("gender", "male"), "power": b["primary"], "movement": b["movement"], "level": Game.level, "role": Rpg.role,
+		"foe": Rpg.next_nemesis()}
 
 
 # --- Hosting and joining ------------------------------------------------------------
@@ -102,6 +111,7 @@ func leave() -> void:
 	enemies = {}
 	world = {}
 	_ready_peers = {}
+	_floors = {}
 	if _udp:
 		_udp.close()
 		_udp = null
@@ -190,6 +200,9 @@ func _host_gone(why: String) -> void:
 		for e in get_tree().get_nodes_in_group("enemies"):
 			if e is Enemy and e.puppet:
 				e.queue_free()
+		if is_instance_valid(main.director.titan) and main.director.titan.puppet:
+			main.director.titan.queue_free()
+			main.director.titan = null
 
 
 @rpc("any_peer", "reliable")
@@ -310,7 +323,10 @@ func _loaded() -> void:
 	for k in enemies:
 		var e: Enemy = enemies[k]
 		if is_instance_valid(e) and not e.dead:
-			_foe_new.rpc_id(id, k, e.kind, e.level, e.look_seed, e.global_position, e.display_name, e.hp / e.max_hp, e.max_hp, e.gang)
+			_foe_new.rpc_id(id, k, e.kind, e.level, e.look_seed, e.global_position, e.display_name, e.hp / e.max_hp, e.max_hp, e.gang, e.net_extra())
+	var t: Titan = main.director.titan
+	if is_instance_valid(t) and not t.dead:
+		_titan_new.rpc_id(id, t.id, t.global_position, t.rotation.y, t.hp, t.max_hp, (t as ReptileTitan).state != "rise")
 
 
 @rpc("authority", "reliable")
@@ -407,6 +423,13 @@ func _physics_process(delta: float) -> void:
 		if _foe_t <= 0.0:
 			_foe_t = 0.08
 			_send_foes()
+			_send_titan()
+	elif main.director.stage == "nemesis":
+		main.director._event_t += delta
+	_floor_t -= delta
+	if _floor_t <= 0.0:
+		_floor_t = 0.1
+		_flush_floors()
 
 
 @rpc("any_peer", "unreliable_ordered")
@@ -446,7 +469,7 @@ func _hurt(damage: float, knock: Vector3, drain: float, hook: bool) -> void:
 # --- Villains (the host is in charge) -------------------------------------------------
 
 func register(e: Node) -> void:
-	if not hosting or not e is Enemy or (e as Enemy).local_only or (e as Enemy).net_id != 0 or e is Nemesis:
+	if not hosting or not e is Enemy or (e as Enemy).local_only or (e as Enemy).net_id != 0:
 		return
 	var en := e as Enemy
 	en.net_id = _next_id
@@ -458,19 +481,30 @@ func register(e: Node) -> void:
 
 func _announce(en: Enemy) -> void:
 	if is_instance_valid(en) and en.is_inside_tree() and not multiplayer.get_peers().is_empty():
-		_foe_new.rpc(en.net_id, en.kind, en.level, en.look_seed, en.global_position, en.display_name, 1.0, en.max_hp, en.gang)
+		_foe_new.rpc(en.net_id, en.kind, en.level, en.look_seed, en.global_position, en.display_name, 1.0, en.max_hp, en.gang, en.net_extra())
 
 
 @rpc("authority", "reliable")
-func _foe_new(id: int, kind: String, level: int, look: int, pos: Vector3, nm: String, frac: float, hp_max: float, gang: String) -> void:
+func _foe_new(id: int, kind: String, level: int, look: int, pos: Vector3, nm: String, frac: float, hp_max: float, gang: String, extra: Dictionary) -> void:
 	if main == null or not is_instance_valid(main) or enemies.has(id) or not Enemy.KINDS.has(kind):
 		return
-	var e := Enemy.new()
+	var e: Enemy
+	if kind == "nemesis":
+		var nd := Nemesis.from_net(extra)
+		if nd.is_empty():
+			return
+		e = Nemesis.new()
+		(e as Nemesis).owner_peer = int(extra.get("owner", 1))
+		(e as Nemesis).prepare(nd, main.hero, main.district, bool(extra.get("decoy", false)))
+		e.level = level
+	else:
+		e = Enemy.new()
+		e.gang = gang
+		e.setup(kind, main.hero, main.district, 1.0, level)
 	e.puppet = true
 	e.net_id = id
 	e.look_seed = look
 	e.gang = gang
-	e.setup(kind, main.hero, main.district, 1.0, level)
 	e.max_hp = hp_max
 	e.hp = hp_max * frac
 	e.display_name = nm
@@ -480,6 +514,15 @@ func _foe_new(id: int, kind: String, level: int, look: int, pos: Vector3, nm: St
 	enemies[id] = e
 	if kind == "boss":
 		main.director.boss_spawned.emit(e)
+	elif kind == "nemesis" and not (e as Nemesis).decoy:
+		main.director.nemesis = e
+		main.director._event_t = 0.0
+		main.director.boss_spawned.emit(e)
+		if (e as Nemesis).owner_peer == my_id():
+			var own := _my_nemesis(nm)
+			if not own.is_empty():
+				own["met"] = int(own["met"]) + 1
+				Rpg._dirty = true
 
 
 func _send_foes() -> void:
@@ -561,8 +604,11 @@ func _foe_died(id: int, kb: Vector3) -> void:
 
 
 ## What a villain is doing, so friends can see it coming.
-func foe_act(e: Enemy, act: String, a := Vector3.ZERO, b := 0.0) -> void:
+func foe_act(e: Enemy, act: String, a := Vector3.ZERO, b := 0.0, sure := false) -> void:
 	if hosting and e.net_id != 0 and not multiplayer.get_peers().is_empty():
+		if sure:
+			_foe_act_sure.rpc(e.net_id, act, a, b)
+			return
 		_foe_act.rpc(e.net_id, act, a, b)
 
 
@@ -571,6 +617,248 @@ func _foe_act(id: int, act: String, a: Vector3, b: float) -> void:
 	var e: Variant = enemies.get(id)
 	if is_instance_valid(e) and not e.dead:
 		(e as Enemy).perform(act, a, b)
+
+
+@rpc("authority", "reliable")
+func _foe_act_sure(id: int, act: String, a: Vector3, b: float) -> void:
+	_foe_act(id, act, a, b)
+
+
+# --- Titans -----------------------------------------------------------------------
+
+func titan_rises(t: Titan) -> void:
+	if hosting and not multiplayer.get_peers().is_empty():
+		_titan_new.rpc(t.id, t.global_position, t.rotation.y, t.hp, t.max_hp, false)
+
+
+@rpc("authority", "reliable")
+func _titan_new(id: String, pos: Vector3, yaw: float, left: float, full: float, up: bool) -> void:
+	if main == null or not is_instance_valid(main) or not TitanRoster.TITANS.has(id):
+		return
+	var t := TitanRoster.create(id)
+	t.puppet = true
+	t.hero = main.hero
+	t.quarry = main.hero
+	t.district = main.district
+	t.max_hp = full
+	t.hp = left
+	t._net_pos = pos
+	t._net_yaw = yaw
+	main.add_child(t)
+	t.global_position = pos
+	t.rotation.y = yaw
+	if up:
+		(t as ReptileTitan).already_up()
+	main.director.titan = t
+	main.district.panic(pos, 90.0)
+
+
+func _titan() -> Titan:
+	return main.director.titan if main and is_instance_valid(main) and is_instance_valid(main.director.titan) else null
+
+
+func _send_titan() -> void:
+	var t := _titan()
+	if t and not t.dead:
+		var who := 1
+		if t.quarry is RemoteHero and is_instance_valid(t.quarry):
+			who = (t.quarry as RemoteHero).peer
+		_titan_state.rpc(t.global_position, t.rotation.y, (t as ReptileTitan)._speed, t.hp / t.max_hp, who)
+
+
+@rpc("authority", "unreliable_ordered")
+func _titan_state(pos: Vector3, yaw: float, speed: float, left: float, who: int) -> void:
+	var t := _titan()
+	if t and t.puppet and not t.dead:
+		var h: Hero = main.hero if who == my_id() else remote(who)
+		t.hear(pos, yaw, speed, left, h)
+
+
+func titan_does(t: ReptileTitan, what: String, sweep: float, prey: Node3D) -> void:
+	if not hosting or multiplayer.get_peers().is_empty():
+		return
+	var ref := 0
+	if what == "grab_car" and prey is Car:
+		var i: int = main.district.cars.find(prey)
+		ref = i if i < _cars0(main.district) else -1
+	elif what == "snatch" and prey is Enemy:
+		ref = (prey as Enemy).net_id
+	_titan_act.rpc(what, sweep, ref)
+
+
+@rpc("authority", "reliable")
+func _titan_act(what: String, sweep: float, ref: int) -> void:
+	var t := _titan() as ReptileTitan
+	if t == null or not t.puppet:
+		return
+	var prey: Node3D = null
+	if what == "grab_car":
+		if ref >= 0 and ref < _cars0(main.district) and is_instance_valid(main.district.cars[ref]):
+			prey = main.district.cars[ref]
+		else:
+			prey = t._nearest_car(40.0)
+	elif what == "snatch":
+		var e: Variant = enemies.get(ref) if ref > 0 else null
+		if is_instance_valid(e):
+			prey = e
+		else:
+			# Residents are different on every screen, so somebody else gets the bad day.
+			for c in main.district.civilians:
+				if is_instance_valid(c) and not c.trapped and not c.saved and not c.held and not c.avatar.ragdolling and (prey == null or c.global_position.distance_to(t.global_position) < prey.global_position.distance_to(t.global_position)):
+					prey = c
+			if prey == null or prey.global_position.distance_to(t.global_position) > 45.0:
+				var extra := Civilian.new()
+				main.district.add_child(extra)
+				extra.global_position = t.global_position + t.forward() * 14.0
+				extra.setup(main.district.rng, false, main.district.style.get("outfits", []))
+				main.district.civilians.append(extra)
+				prey = extra
+	t.act(what, sweep, prey)
+
+
+func titan_drops() -> void:
+	if hosting and not multiplayer.get_peers().is_empty():
+		_titan_drops.rpc()
+
+
+@rpc("authority", "reliable")
+func _titan_drops() -> void:
+	var t := _titan() as ReptileTitan
+	if t and t.puppet and t._held:
+		t._let_go(true)
+
+
+func hit_titan(damage: float, at: Vector3, chill: bool) -> void:
+	_hit_titan.rpc_id(1, damage, at, chill)
+
+
+@rpc("any_peer", "reliable")
+func _hit_titan(damage: float, at: Vector3, chill: bool) -> void:
+	var t := _titan()
+	if hosting and t:
+		var info := {"damage": damage, "point": at, "source": remote(multiplayer.get_remote_sender_id())}
+		if chill:
+			info["stun"] = 0.1
+		t.take_hit(info)
+
+
+func titan_died(t: Titan) -> void:
+	if hosting and not multiplayer.get_peers().is_empty():
+		_titan_died.rpc(t.last_hit)
+
+
+@rpc("authority", "reliable")
+func _titan_died(at: Vector3) -> void:
+	var t := _titan()
+	if t == null or t.dead:
+		return
+	t.dead = true
+	t.last_hit = at
+	t.remove_from_group("titans")
+	t.on_death()
+	Game.bump("titan_kills")
+	var tl: Array = Game.stats.get("titans_list", [])
+	tl.append(str(t.info.get("name", "Titan")))
+	Game.stats["titans_list"] = tl
+	Rpg.feed.emit("%s is down! +%d XP" % [t.info["name"], Game.add_xp(int(t.info.get("xp", 500)))], Color(0.5, 1.0, 0.6))
+	main.director.event_ended.emit("titan", true)
+
+
+# --- Arch-nemeses -------------------------------------------------------------------
+
+## Somebody's nemesis turns up. Everyone has their own; any of them will do.
+func pick_nemesis() -> Dictionary:
+	var pool: Array = []
+	for id in players:
+		var d: Dictionary = Rpg.next_nemesis() if id == my_id() else Nemesis.from_net(players[id].get("foe", {}))
+		if not d.is_empty():
+			pool.append({"data": d, "owner": id})
+	return pool.pick_random() if not pool.is_empty() else {"data": {}, "owner": 1}
+
+
+func _my_nemesis(nm: String) -> Dictionary:
+	for n in Rpg.nemeses:
+		if n["name"] == nm:
+			return n
+	return {}
+
+
+## The nemesis got a friend: their machine puts it on their bill.
+func bill(peer: int, e: Nemesis, amount: int, trust: float, what: String, at: Vector3, on: Object) -> void:
+	var ref := [0, -1]
+	if on is Car:
+		var i: int = main.district.cars.find(on)
+		ref = [1, i if i < _cars0(main.district) else -1]
+	elif on is Prop:
+		ref = [2, main.district.props.find(on)]
+	_bill.rpc_id(peer, e.net_id, amount, trust, what, at, ref[0], ref[1])
+
+
+@rpc("authority", "reliable")
+func _bill(id: int, amount: int, trust: float, what: String, at: Vector3, sort: int, i: int) -> void:
+	var e: Variant = enemies.get(id)
+	if main == null or not is_instance_valid(e) or not e is Nemesis:
+		return
+	var n := e as Nemesis
+	if what == "invoice":
+		if main.hero._iframes <= 0.0 and main.hero.bubble_t <= 0.0:
+			n.pin_invoice(at)
+		return
+	Comic.sfx(get_tree(), at + Vector3.UP * 3.2, "LOOK WHAT YOU DID!", Color(1.0, 0.6, 0.9), 110)
+	var on: Node3D = null
+	if sort == 1 and i >= 0 and i < _cars0(main.district):
+		on = main.district.cars[i] if is_instance_valid(main.district.cars[i]) else null
+	elif sort == 2 and i >= 0 and i < main.district.props.size():
+		on = main.district.props[i]
+	var owed0 := Game.owed
+	Game.cause_damage(amount, trust, at, "framed", on)
+	if on:
+		n.framed.append(on)
+	else:
+		n.pinned_cash += Game.owed - owed0
+		n.pinned_trust += trust
+
+
+func nemesis_over(n: Nemesis, won: bool) -> void:
+	if hosting and not multiplayer.get_peers().is_empty():
+		_nemesis_over.rpc(won, str(n.data["name"]), n.owner_peer)
+
+
+@rpc("authority", "reliable")
+func _nemesis_over(won: bool, nm: String, whose: int) -> void:
+	if main == null or not is_instance_valid(main):
+		return
+	var n: Nemesis = main.director.nemesis if is_instance_valid(main.director.nemesis) else null
+	var own := _my_nemesis(nm) if whose == my_id() else {}
+	Game.stats["nemesis_name"] = nm
+	if won:
+		var torn := n.tear_up() if n else 0
+		Game.bump("nemesis_beaten")
+		if not own.is_empty():
+			Rpg.nemesis_beaten(own, n.last_slot if n else -1)
+		Rpg.feed.emit("%s beaten! +%d XP%s" % [nm, Game.add_xp(80), (", and %s in phony charges torn up" % Game.money(torn)) if torn > 0 else ""], Color(0.5, 1.0, 0.6))
+		Rpg.notify("event_won", "nemesis")
+	else:
+		var stuck := n.pinned_total() if n else 0
+		Game.bump("nemesis_escaped")
+		if not own.is_empty():
+			own["escaped"] = int(own["escaped"]) + 1
+		if stuck > 0:
+			Rpg.feed.emit("%s stuck you with %s." % [nm, Game.money(stuck)], Color(1.0, 0.6, 0.5))
+		if n:
+			n.escape()
+	Rpg._dirty = true
+	main.director.event_ended.emit("nemesis", won)
+	if not own.is_empty():
+		_news.rpc_id(1, _me())
+
+
+## A friend levelled up, or their nemesis changed: keep the host's notes current.
+@rpc("any_peer", "reliable")
+func _news(info: Dictionary) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if hosting and players.has(id):
+		players[id] = info
 
 
 # --- Events -----------------------------------------------------------------------
@@ -632,7 +920,15 @@ func floor_hit(b: Building, i: int, dmg: float, point: Vector3) -> void:
 	if _tell():
 		var bi: int = main.district.buildings.find(b)
 		if bi >= 0:
-			_floor_hit.rpc(bi, i, dmg, point)
+			var k := Vector2i(bi, i)
+			_floors[k] = [float((_floors.get(k, [0.0]) as Array)[0]) + dmg, point]
+
+
+func _flush_floors() -> void:
+	if not _floors.is_empty() and _tell():
+		for k in _floors:
+			_floor_hit.rpc(k.x, k.y, _floors[k][0], _floors[k][1])
+	_floors.clear()
 
 
 @rpc("any_peer", "reliable")
@@ -649,6 +945,7 @@ func _floor_hit(bi: int, i: int, dmg: float, point: Vector3) -> void:
 
 func repaired(b: Building) -> void:
 	if _tell():
+		_flush_floors()
 		_repaired.rpc(main.district.buildings.find(b))
 
 

@@ -332,6 +332,9 @@ func _verb(type: String) -> String:
 
 
 func _work(delta: float) -> void:
+	# Indoors: the job site has its own things to hold E on.
+	if hero.global_position.x > 2000.0:
+		return
 	_current = _nearest_job()
 	if _current.is_empty() or hero.tumbling:
 		_hold = 0.0

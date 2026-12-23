@@ -210,6 +210,11 @@ func hear(pos: Vector3, yaw: float, frac: float, flags: int) -> void:
 	tumbling = limp
 
 
+## Anything extra a friend's machine needs to build the same villain.
+func net_extra() -> Dictionary:
+	return {}
+
+
 func _puppet_step(delta: float) -> void:
 	if _flash > 0.0:
 		_flash -= delta

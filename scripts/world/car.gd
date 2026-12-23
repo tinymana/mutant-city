@@ -111,6 +111,13 @@ func _explode() -> void:
 	Comic.sfx(get_tree(), p + Vector3.UP * 3.0, ["KA-BOOOM!", "KRA-KOOM!", "BLAM!"].pick_random(), Color(1.0, 0.45, 0.1), 170)
 	Comic.ring(get_tree(), p, 8.0, Color(1.0, 0.5, 0.2), 0.4)
 	Comic.burst(get_tree(), p, Color(1.0, 0.55, 0.15), 40, 12.0, 0.9, 0.9)
+	# In co-op the host's machine decides who a titan's car landed on.
+	if Net.client() and _thrower is Titan:
+		Net.applying = true
+		if not is_wreck:
+			_wreck()
+		Net.applying = false
+		return
 	Combat.hit_sphere(_thrower if is_instance_valid(_thrower) else self, p, 7.5, {"damage": 38.0, "source": _thrower, "building": 3.0, "push": 18.0, "pop": 7.0}, Combat.ENEMY_TARGETS)
 	if not is_wreck:
 		_wreck()

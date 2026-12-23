@@ -9,7 +9,7 @@ var bad := 0
 
 func _ready() -> void:
 	role = "join" if OS.get_cmdline_user_args().has("join") else "host"
-	get_tree().create_timer(170.0, true, false, true).timeout.connect(func() -> void:
+	get_tree().create_timer(280.0, true, false, true).timeout.connect(func() -> void:
 		print("[%s] FAIL timed out" % role)
 		get_tree().quit(9))
 	_run.call_deferred()
@@ -44,6 +44,7 @@ func _run() -> void:
 	Rpg.file = "user://net_%s.json" % role
 	Rpg.reset()
 	Game.hero = {}
+	Game.level = 6
 	Game.roll_build("fire" if role == "host" else "kinetic")
 	Game.set_movement("flight")
 	if role == "host":
@@ -87,9 +88,88 @@ func _host() -> void:
 	check(await until(func() -> bool: return b.intact_floors() == 0), "a building they knock down falls here too")
 	check(Game.owed == owed, "and it isn't on your bill")
 	check(await until(func() -> bool: return b.intact_floors() > 0), "their repairs show up here")
+	await _host_bosses(m, r)
 	r.take_hit({"damage": 5000.0, "source": null})
 	check(await until(func() -> bool: return r.hp < r.max_hp * 0.97), "a villain can hurt them")
 	check(await until(func() -> bool: return Net.remotes.is_empty(), 40.0), "when they leave, their hero goes")
+
+
+func _host_bosses(m: Node, r: RemoteHero) -> void:
+	# Same titan, two screens.
+	var d: ThreatDirector = m.director
+	d._clear_helpers()
+	d.start_titan()
+	var t := d.titan as ReptileTitan
+	check(t.max_hp > 6000.0, "a titan facing two heroes is tougher (%d)" % t.max_hp)
+	check(await until(func() -> bool: return t.state == "walk", 40.0), "it climbs out of the harbor")
+	await wait(1.5)
+	check(await until(func() -> bool: return t.hp < t.max_hp - 100.0, 30.0), "a friend's hit hurts it (%d)" % t.hp)
+	t._move_cd = 99.0
+	t._prey = m.district.cars[9]
+	t._begin("grab_car")
+	await wait(3.5)
+	t.quarry = r
+	t._move_cd = 99.0
+	t._begin("breath")
+	await wait(3.0)
+	t.hp = 1.0
+	t.take_hit({"damage": 50.0, "source": m.hero, "point": t.global_position})
+	check(t.dead, "it goes down")
+	await wait(3.0)
+	# Their nemesis, and everybody's problem.
+	d._foe = {"data": Nemesis.from_net(Net.players[r.peer]["foe"]), "owner": r.peer}
+	check(not (d._foe["data"] as Dictionary).is_empty(), "you know who their nemesis is")
+	d.begin_event("nemesis")
+	var n := d.nemesis
+	n._attack_cd = 99.0
+	_calm_foe(n)
+	await wait(2.0)
+	n._attack_cd = 99.0
+	var owed: int = Game.owed
+	n._invoice_hit(r.global_position, r)
+	await wait(1.0)
+	n.target = r
+	n._retarget = 99.0
+	n._start_frame(m.district.cars[20])
+	await wait(3.0)
+	check(m.district.cars[20].is_wreck, "it wrecks a car")
+	check(Game.owed == owed, "and none of it is on your bill (%s)" % Game.money(Game.owed - owed))
+	await wait(1.5)
+	n.take_hit({"damage": 9999999.0, "source": m.hero, "slot": 1})
+	await wait(3.0)
+
+
+func _calm_foe(n: Nemesis) -> void:
+	n.max_hp = 5000.0
+	n.hp = 5000.0
+
+
+func _join_bosses(m: Node) -> void:
+	var d: ThreatDirector = m.director
+	check(await until(func() -> bool: return is_instance_valid(d.titan)), "the host's titan rises here too")
+	var t := d.titan as ReptileTitan
+	check(t.puppet and d.stage == "titan", "and the host is running it")
+	check(await until(func() -> bool: return t.state == "walk", 40.0), "it climbs out")
+	t.take_hit({"damage": 200.0, "source": m.hero, "point": t.bone_pos("chest")})
+	check(await until(func() -> bool: return t.hp < t.max_hp - 100.0), "its health matches (%d)" % t.hp)
+	check(await until(func() -> bool: return t._held == m.district.cars[9]), "it picks up the same car")
+	check(await until(func() -> bool: return t.state == "breath"), "it breathes when the host's does")
+	check(t.global_position.distance_to(t._net_pos) < 6.0, "it stands in the same place (%.1f m)" % t.global_position.distance_to(t._net_pos))
+	var xp0: int = Game.xp + Game.level * 100000
+	check(await until(func() -> bool: return not is_instance_valid(t) or t.dead), "it goes down here too")
+	await wait(0.3)
+	check(Game.xp + Game.level * 100000 > xp0, "and you get the XP")
+	var own: Dictionary = Rpg.next_nemesis()
+	check(await until(func() -> bool: return is_instance_valid(d.nemesis)), "your nemesis turns up in the host's city")
+	var n := d.nemesis
+	check(n.puppet and n.data["name"] == own["name"] and n.owner_peer == Net.my_id(), "it's really yours: %s" % n.data["name"])
+	var owed: int = Game.owed
+	check(await until(func() -> bool: return Game.owed >= owed + Nemesis.INVOICE), "an invoice lands on YOUR bill (%s)" % Game.money(Game.owed - owed))
+	check(await until(func() -> bool: return n._wind > 0.0), "you see the frame-up coming")
+	check(await until(func() -> bool: return n.framed.size() == 1), "and it's pinned on you (%s)" % Game.money(Game.owed - owed))
+	check(await until(func() -> bool: return Game.owed <= owed), "beating them tears it all up")
+	check(await until(func() -> bool: return int(own["beaten"]) == 1), "and your nemesis remembers it")
+	await wait(1.0)
 
 
 func _join() -> void:
@@ -131,6 +211,9 @@ func _join() -> void:
 	check(Game.owed > 0, "what you break is on your bill")
 	await wait(4.0)
 	b.repair_step()
+	await _join_bosses(m)
+	# Levelling up put your health back to normal.
+	_calm(m.hero)
 	var hp0: float = m.hero.hp
 	check(await until(func() -> bool: return m.hero.hp < hp0 - 1000.0), "villains on the host's machine can hurt you")
 	await wait(2.0)
