@@ -579,6 +579,17 @@ func _run() -> void:
 	hero.global_position = district.hero_spawn
 	hero.velocity = Vector3.ZERO
 
+	# Graphics quality: each step changes the picture, and tests never touch your settings.
+	var had_cfg := FileAccess.file_exists(Gfx.file)
+	var was_level: int = Gfx.level
+	Gfx.set_level(0)
+	check(not Gfx.lights() and not main._env.ssao_enabled and not main._env.volumetric_fog_enabled, "low graphics turns the costly effects off")
+	check(main.hud._gfx.text == "GRAPHICS: LOW", "the pause menu shows the quality")
+	Gfx.set_level(2)
+	check(Gfx.lights() and main._env.ssao_enabled and main._env.ssr_enabled, "high graphics turns them on")
+	Gfx.set_level(was_level)
+	check(FileAccess.file_exists(Gfx.file) == had_cfg or game.day_ends, "tests leave your graphics setting alone")
+
 	# Your character survives closing the game.
 	Rpg.add_clout(77)
 	var keep := [game.level, game.xp, Rpg.clout, Rpg.gear["suit"]["name"], Rpg.power_rank("fire", 0), Rpg.missions_finished]

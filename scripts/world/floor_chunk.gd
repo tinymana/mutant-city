@@ -37,6 +37,7 @@ func setup(b: Node, i: int, s: Vector3, color: Color, hp_value: float) -> void:
 	bm.size = s
 	mesh.mesh = bm
 	mesh.material_override = Comic.unique_material(color)
+	(mesh.material_override as ShaderMaterial).set_shader_parameter("surface", 1)
 	add_child(mesh)
 
 

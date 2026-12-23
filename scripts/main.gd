@@ -10,10 +10,11 @@ var volunteers: Volunteers
 var jobs: CityJobs
 var hud: Hud
 var life: CityLife
-var _sky: ProceduralSkyMaterial
+var _sky: ShaderMaterial
 var _sun: DirectionalLight3D
 var _env: Environment
 var _spent := false
+var _dusk := -1.0
 
 
 func _ready() -> void:
@@ -74,40 +75,42 @@ func _ready() -> void:
 func _environment() -> void:
 	var env := Environment.new()
 	var sky := Sky.new()
-	var mat := ProceduralSkyMaterial.new()
-	mat.sky_top_color = Color(0.24, 0.17, 0.46)
-	mat.sky_horizon_color = Color(0.98, 0.58, 0.55)
-	mat.sky_curve = 0.12
-	mat.ground_horizon_color = Color(0.6, 0.42, 0.55)
-	mat.ground_bottom_color = Color(0.12, 0.08, 0.18)
-	mat.sun_angle_max = 12.0
+	var mat := Comic.scenery("sky")
+	sky.radiance_size = Sky.RADIANCE_SIZE_128
 	sky.sky_material = mat
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.42, 0.36, 0.6)
-	env.ambient_light_energy = 0.5
-	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	env.ambient_light_color = Color(0.44, 0.4, 0.72)
+	env.ambient_light_energy = 0.55
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_white = 4.0
+	env.tonemap_exposure = 1.25
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 1.18
+	env.adjustment_contrast = 1.05
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.62, 0.45, 0.66)
-	env.fog_density = 0.0035
+	env.fog_light_color = Color(0.6, 0.38, 0.62)
+	env.fog_density = 0.0022
+	env.fog_sun_scatter = 0.12
 	env.fog_sky_affect = 0.0
 	env.glow_enabled = true
-	env.glow_intensity = 0.6
-	env.glow_bloom = 0.05
+	env.glow_intensity = 0.75
+	env.glow_bloom = 0.04
+	env.glow_hdr_threshold = 0.95
 	_sky = mat
 	_env = env
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 	var sun := DirectionalLight3D.new()
-	sun.light_color = Color(1.0, 0.86, 0.74)
-	sun.light_energy = 1.25
+	sun.light_color = Color(1.0, 0.82, 0.66)
+	sun.light_energy = 1.35
 	sun.rotation_degrees = Vector3(-38, -35, 0)
 	_sun = sun
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 140.0
 	add_child(sun)
+	Gfx.use(env, sun)
 
 
 ## Evening falls as your hero runs out of energy for the day; when it's gone, you go home.
@@ -116,11 +119,19 @@ func _process(_delta: float) -> void:
 		return
 	var f := clampf(1.0 - hero.day_energy / 100.0, 0.0, 1.0)
 	f = f * f
-	_sky.sky_top_color = Color(0.24, 0.17, 0.46).lerp(Color(0.07, 0.06, 0.2), f)
-	_sky.sky_horizon_color = Color(0.98, 0.58, 0.55).lerp(Color(0.85, 0.35, 0.3), f)
-	_sun.light_energy = lerpf(1.25, 0.55, f)
-	_sun.light_color = Color(1.0, 0.86, 0.74).lerp(Color(1.0, 0.6, 0.45), f)
-	_env.ambient_light_energy = lerpf(0.5, 0.36, f)
+	# Only touch the sky when it has visibly moved: each change re-renders its reflections.
+	if absf(f - _dusk) > 0.01:
+		_dusk = f
+		_sky.set_shader_parameter("top_color", Color(0.16, 0.12, 0.42).lerp(Color(0.03, 0.03, 0.14), f))
+		_sky.set_shader_parameter("mid_color", Color(0.62, 0.32, 0.6).lerp(Color(0.16, 0.12, 0.36), f))
+		_sky.set_shader_parameter("horizon_color", Color(1.0, 0.56, 0.42).lerp(Color(0.62, 0.24, 0.34), f))
+		_sky.set_shader_parameter("cloud_color", Color(0.42, 0.26, 0.52).lerp(Color(0.12, 0.1, 0.26), f))
+		_sky.set_shader_parameter("cloud_lit", Color(1.0, 0.6, 0.5).lerp(Color(0.42, 0.24, 0.42), f))
+		_sky.set_shader_parameter("night", f)
+		_env.fog_light_color = Color(0.6, 0.38, 0.62).lerp(Color(0.2, 0.15, 0.36), f)
+	_sun.light_energy = lerpf(1.35, 0.5, f)
+	_sun.light_color = Color(1.0, 0.82, 0.66).lerp(Color(0.62, 0.62, 1.0), f)
+	_env.ambient_light_energy = lerpf(0.55, 0.45, f)
 	if hero.day_energy <= 0.0 and not _spent and Game.mode != "titan" and Game.day_ends:
 		_spent = true
 		hud.show_caption("You're spent. Time to head home…")

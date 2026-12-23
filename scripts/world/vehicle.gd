@@ -30,6 +30,7 @@ var blocked_by := ""
 func setup_vehicle(rng: RandomNumberGenerator, k: String, t: Traffic) -> void:
 	kind = k
 	traffic = t
+	add_to_group("traffic")
 	match kind:
 		"bus":
 			_build(rng, Vector3(2.7, 2.9, 11.0))
@@ -52,7 +53,6 @@ func setup_vehicle(rng: RandomNumberGenerator, k: String, t: Traffic) -> void:
 			setup(rng)
 			riders = 2 if _taxi else rng.randi_range(1, 2)
 			cruise = rng.randf_range(10.0, 12.5)
-	add_to_group("traffic")
 	freeze = true
 	freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
 
@@ -81,6 +81,7 @@ func _build(rng: RandomNumberGenerator, size: Vector3) -> void:
 		for z in [-3.8, 0.4, 3.8]:
 			for x in [-1.3, 1.3]:
 				Comic.box(_body, Vector3(0.35, 0.9, 0.9), Comic.INK.lightened(0.1), Vector3(x, 0.45, z))
+		add_lights(2.7, 5.5, 0.85)
 	else:
 		var paint: Color = COLORS[rng.randi_range(0, COLORS.size() - 1)]
 		Comic.box(_body, Vector3(0.3, 0.7, 0.7), Comic.INK.lightened(0.1), Vector3(0, 0.38, 0.8))

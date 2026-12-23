@@ -49,6 +49,12 @@ static func launch(parent: Node, from: Vector3, vel: Vector3, color: Color, radi
 	t.scale_amount_curve = curve
 	p.add_child(t)
 	p._trail = t
+	if Gfx.lights():
+		var l := OmniLight3D.new()
+		l.light_color = color
+		l.light_energy = 2.2
+		l.omni_range = 7.0
+		p.add_child(l)
 	return p
 
 

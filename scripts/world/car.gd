@@ -47,6 +47,17 @@ func setup(rng: RandomNumberGenerator) -> void:
 		Comic.box(_body, Vector3(0.7, 0.3, 0.4), Color(1, 1, 1), Vector3(0, 1.9, -0.2))
 	for w in [Vector3(-0.95, 0.38, 1.35), Vector3(0.95, 0.38, 1.35), Vector3(-0.95, 0.38, -1.35), Vector3(0.95, 0.38, -1.35)]:
 		Comic.box(_body, Vector3(0.35, 0.76, 0.76), Comic.INK.lightened(0.1), w)
+	add_lights(2.0, 2.15, 0.72)
+
+
+## Headlights at the front, tail lights at the back.
+func add_lights(width: float, half_len: float, y: float) -> void:
+	var on := is_in_group("traffic")
+	var pieces: Array = []
+	for sx in [-1.0, 1.0]:
+		pieces.append({"size": Vector3(0.38, 0.22, 0.08), "pos": Vector3(sx * width * 0.34, y, half_len + 0.03), "color": Color(1.0, 0.95, 0.78), "glow": 1.8 if on else 0.0})
+		pieces.append({"size": Vector3(0.38, 0.2, 0.08), "pos": Vector3(sx * width * 0.34, y, -half_len - 0.03), "color": Color(0.95, 0.12, 0.1), "glow": 1.2 if on else 0.0})
+	Comic.merged(_body, pieces, false)
 
 
 ## A titan picks the car up in its jaws: it stops being physical until thrown.

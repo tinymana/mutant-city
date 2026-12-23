@@ -4,6 +4,7 @@ extends CanvasLayer
 ## the repair phase), yellow caption boxes, health, power slots, XP, interaction prompts,
 ## plus the pause menu and the end-of-issue debrief.
 
+var _gfx: Button
 var main: Node
 var hero: Hero
 var _event_title: Label
@@ -598,7 +599,7 @@ func _build_pause(root: Control) -> Control:
 	veil.set_anchors_preset(Control.PRESET_FULL_RECT)
 	veil.visible = false
 	root.add_child(veil)
-	var box := UIKit.panel(UIKit.PAPER)
+	var box := UIKit.pad(UIKit.panel(UIKit.PAPER), 40, 26)
 	box.set_anchors_preset(Control.PRESET_CENTER)
 	box.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	box.grow_vertical = Control.GROW_DIRECTION_BOTH
@@ -624,6 +625,10 @@ func _build_pause(root: Control) -> Control:
 	var resume := UIKit.button("RESUME")
 	resume.pressed.connect(toggle_pause)
 	v.add_child(resume)
+	_gfx = UIKit.button("GRAPHICS: %s" % Gfx.NAMES[Gfx.level], Color(0.6, 0.88, 1.0))
+	_gfx.pressed.connect(func() -> void: Gfx.set_level((Gfx.level + 1) % 3))
+	Gfx.changed.connect(_gfx_changed)
+	v.add_child(_gfx)
 	var end := UIKit.button("GO HOME (END DAY)", UIKit.GOLD)
 	end.pressed.connect(func() -> void:
 		toggle_pause()
@@ -636,6 +641,10 @@ func _build_pause(root: Control) -> Control:
 	quit.pressed.connect(func() -> void: get_tree().quit())
 	v.add_child(quit)
 	return veil
+
+
+func _gfx_changed(l: int) -> void:
+	_gfx.text = "GRAPHICS: %s" % Gfx.NAMES[l]
 
 
 func toggle_pause() -> void:

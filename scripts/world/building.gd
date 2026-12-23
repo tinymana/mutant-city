@@ -147,7 +147,7 @@ func _window_row(pieces: Array, n: Vector3, along: Vector3, length: float, off: 
 		var win := window_color if lit else dark
 		var gap := 0.12 if glass else 0.32
 		var wsize := along * (length * 0.84 / count - gap) + Vector3(0, h, 0) + n.abs() * 0.08
-		pieces.append({"size": wsize, "pos": n * (off + 0.03) + along * t + Vector3(0, y, 0), "color": win, "glow": (0.25 if glass else 0.35) if lit else 0.0})
+		pieces.append({"size": wsize, "pos": n * (off + 0.03) + along * t + Vector3(0, y, 0), "color": win, "glow": 10.0 + ((0.25 if glass else 0.35) if lit else 0.0)})
 		if not glass:
 			# Sill under each window.
 			pieces.append({"size": along * (length * 0.84 / count - 0.1) + Vector3(0, 0.12, 0) + n.abs() * 0.22, "pos": n * (off + 0.1) + along * t + Vector3(0, y - h * 0.5 - 0.06, 0), "color": base_color.lightened(0.2)})

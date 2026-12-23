@@ -18,6 +18,7 @@ var hp := 30.0
 var _home: Transform3D
 var _visual: Node3D
 var _glass: Node3D
+var _lamp: OmniLight3D
 var _fx: CPUParticles3D
 
 
@@ -95,6 +96,18 @@ func setup(k: String, rng: RandomNumberGenerator, block_index: int) -> void:
 				{"size": Vector3(0.4, 0.06, 0.55), "pos": Vector3(0, 5.47, 1.45), "color": Color(1.0, 0.88, 0.5), "glow": 1.0},
 			])
 			shape_size = Vector3(0.35, 6.0, 0.35)
+			_lamp = OmniLight3D.new()
+			_lamp.position = Vector3(0, 5.0, 1.45)
+			_lamp.light_color = Color(1.0, 0.78, 0.48)
+			_lamp.light_energy = 2.6
+			_lamp.omni_range = 11.0
+			_lamp.omni_attenuation = 1.1
+			_lamp.distance_fade_enabled = true
+			_lamp.distance_fade_begin = 70.0
+			_lamp.distance_fade_length = 25.0
+			_lamp.visible = Gfx.lights()
+			_visual.add_child(_lamp)
+			Gfx.changed.connect(func(_l: int) -> void: _lamp.visible = Gfx.lights() and not broken)
 		"traffic":
 			var pole := Color(0.2, 0.2, 0.18)
 			var lights: Array = [
@@ -205,6 +218,8 @@ func _break(point: Vector3, kb: Vector3) -> void:
 		apply_torque_impulse(Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * mass * 2.0)
 		Comic.sfx(get_tree(), global_position + Vector3.UP, ["CLANG!", "BONK!", "KLUNK!"].pick_random(), Color(0.95, 0.9, 0.6), 80)
 	elif kind in TOPPLES:
+		if _lamp:
+			_lamp.visible = false
 		var axis := Vector3.UP.cross(away).normalized()
 		var target := Basis(axis, 1.45 if kind != "tree" else 1.5) * _home.basis
 		var tw := create_tween()
@@ -265,6 +280,8 @@ func restore() -> void:
 		_visual.get_child(0).visible = true
 	if _glass:
 		_glass.visible = true
+	if _lamp:
+		_lamp.visible = Gfx.lights()
 	_geyser(false)
 	Comic.burst(get_tree(), global_position + Vector3.UP, Color(1.0, 0.85, 0.2), 10, 3.0, 0.3, 0.5)
 	broken_changed.emit(self)

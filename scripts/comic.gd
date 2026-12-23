@@ -13,32 +13,124 @@ uniform vec4 albedo : source_color = vec4(1.0);
 uniform vec4 emission_color : source_color = vec4(0.0, 0.0, 0.0, 1.0);
 uniform float dot_scale = 5.0;
 uniform bool use_vertex_color = false;
+// 0 plain, 1 brick wall, 2 pavement slabs, 3 grass, 4 planks
+uniform int surface = 0;
 
 varying float glow;
+varying float dist;
+varying vec3 op;
+varying vec3 on;
+varying vec3 wp;
+varying flat float seed;
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
 
 void vertex() {
 	glow = use_vertex_color ? CUSTOM0.w : 0.0;
+	seed = use_vertex_color ? hash((MODEL_MATRIX * vec4(CUSTOM0.xyz, 1.0)).xz + (MODEL_MATRIX * vec4(CUSTOM0.xyz, 1.0)).y * 3.7) : 0.0;
+	op = VERTEX;
+	on = NORMAL;
+	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	dist = length((MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
+}
+
+// A window: a lit room (back wall, ceiling light, blinds, someone's furniture) seen with a
+// little depth, or dark glass that mirrors the evening sky.
+vec3 room(vec2 uv, vec3 tint, float lit, vec3 view, vec3 n, vec3 up, out vec3 glowing) {
+	vec3 side = normalize(cross(up, n));
+	float vn = max(dot(view, n), 0.25);
+	vec2 par = vec2(dot(view, side), dot(view, up)) / vn;
+	vec2 q = uv - par * 0.16;
+	float fres = pow(1.0 - clamp(dot(view, n), 0.0, 1.0), 3.0);
+	vec3 sky = mix(vec3(0.75, 0.4, 0.42), vec3(0.2, 0.17, 0.4), smoothstep(0.1, 0.9, uv.y + seed * 0.3));
+	float streak = smoothstep(0.48, 0.5, fract(uv.x * 0.7 + uv.y * 0.55 + seed)) * (1.0 - smoothstep(0.62, 0.64, fract(uv.x * 0.7 + uv.y * 0.55 + seed)));
+	if (lit < 0.5) {
+		glowing = sky * (0.05 + 0.3 * fres);
+		return mix(tint * 0.55, sky, 0.22 + 0.3 * streak + 0.3 * fres);
+	}
+	vec3 warm = mix(tint, vec3(1.0, 0.74, 0.42), 0.3 + 0.45 * fract(seed * 7.0));
+	float inside = step(0.1, q.x) * step(q.x, 0.9) * step(0.12, q.y) * step(q.y, 0.9);
+	vec3 c = warm * mix(0.62, 0.9, inside);
+	c += warm * (1.0 - smoothstep(0.0, 0.32, length((q - vec2(0.5, 0.92)) * vec2(0.8, 1.3)))) * 0.7;
+	// Desks, plants and people as flat silhouettes.
+	float k = fract(seed * 31.0);
+	float shape = step(q.y, 0.24) * step(k * 0.4, q.x) * step(q.x, k * 0.4 + 0.45);
+	if (k > 0.72) {
+		vec2 hp = q - vec2(0.3 + 0.4 * fract(seed * 13.0), 0.5);
+		shape = max(shape, step(length(hp), 0.09));
+		shape = max(shape, step(abs(hp.x), 0.13) * step(hp.y, -0.08));
+	}
+	c = mix(c, warm * 0.28, shape * 0.85);
+	float drop = 1.0 - fract(seed * 19.0) * 0.6;
+	float blind = step(drop, uv.y) * step(0.35, fract(seed * 5.0));
+	c = mix(c, warm * (0.5 + 0.2 * step(0.5, fract(uv.y * 14.0))), blind);
+	c = mix(c, sky + 0.15, streak * 0.14 + fres * 0.3);
+	glowing = c * c * (0.42 + 0.4 * fract(seed * 3.0));
+	return c * 0.42;
 }
 
 void fragment() {
 	vec3 base = use_vertex_color ? COLOR.rgb : albedo.rgb;
+	vec3 e = emission_color.rgb;
+	float near = 1.0 - smoothstep(18.0, 75.0, dist);
+	if (glow > 5.0) {
+		// Windows are marked with glow + 10 and carry their own 0..1 coordinates.
+		vec3 g;
+		base = room(UV, base, step(10.05, glow), VIEW, NORMAL, normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz), g);
+		e += g;
+	} else {
+		e += base * glow * 1.35;
+		vec2 f = abs(on.x) > 0.5 ? op.zy : (abs(on.z) > 0.5 ? op.xy : op.xz);
+		if (surface == 1 && abs(on.y) < 0.5) {
+			vec2 b = f / vec2(0.85, 0.34);
+			float row = floor(b.y);
+			b.x += mod(row, 2.0) * 0.5;
+			vec2 bf = fract(b);
+			float line = 1.0 - step(0.05, bf.x) * step(0.12, bf.y);
+			float tone = hash(vec2(floor(b.x), row));
+			base *= 1.0 + ((tone - 0.5) * 0.17 - line * 0.17) * near;
+			// Rain streaks and grime under the ledges.
+			base *= 1.0 - 0.16 * smoothstep(0.45, 0.8, noise(vec2(f.x * 1.3, f.y * 0.22)));
+		} else if (surface == 2) {
+			vec2 s2 = fract(wp.xz / 2.0);
+			float line = 1.0 - step(0.025, s2.x) * step(0.025, s2.y);
+			base *= 1.0 + (hash(floor(wp.xz / 2.0)) - 0.5) * 0.14 * near - line * 0.28 * near;
+			base *= 0.92 + 0.14 * noise(wp.xz * 0.35);
+		} else if (surface == 3) {
+			float t = noise(wp.xz * 0.5) * 0.6 + noise(wp.xz * 2.3) * 0.4;
+			base *= t > 0.55 ? 1.14 : (t > 0.4 ? 1.0 : 0.87);
+			base *= 1.0 + (hash(floor(wp.xz * vec2(9.0, 5.0))) - 0.5) * 0.22 * near;
+		} else if (surface == 4) {
+			float pl = wp.z / 0.6;
+			base *= 1.0 + (hash(vec2(floor(pl), 3.0)) - 0.5) * 0.28 - step(fract(pl), 0.08) * 0.35;
+		}
+	}
 	ALBEDO = base;
-	EMISSION = emission_color.rgb + base * glow;
+	EMISSION = e;
+	ROUGHNESS = 0.9;
+	SPECULAR = 0.1;
 }
 
 void light() {
 	float ndl = dot(NORMAL, LIGHT);
 	if (LIGHT_IS_DIRECTIONAL) {
-		float lit = step(0.5, ATTENUATION) * step(0.0, ndl);
-		float band = ndl > 0.55 ? 1.0 : 0.72;
-		// Halftone dots in the shadow, sized in screen pixels like printed comics.
+		float lit = smoothstep(0.35, 0.65, ATTENUATION) * smoothstep(-0.02, 0.04, ndl);
+		float band = mix(0.74, 1.06, smoothstep(0.52, 0.58, ndl));
+		// Halftone dots in the shadow, sized in screen pixels like printed comics. They
+		// melt away with distance so far buildings stay clean.
 		vec2 cell = fract(FRAGCOORD.xy / dot_scale) - 0.5;
-		float dots = step(length(cell), 0.34);
-		float shade = mix(0.42 - 0.13 * dots, band, lit);
-		DIFFUSE_LIGHT += LIGHT_COLOR / PI * shade;
+		float dots = step(length(cell), 0.32) * (1.0 - smoothstep(12.0, 50.0, dist));
+		vec3 shade = vec3(0.34, 0.33, 0.5) - 0.05 * dots;
+		DIFFUSE_LIGHT += LIGHT_COLOR / PI * mix(shade, vec3(band), lit);
 	} else {
-		float l = smoothstep(0.0, 0.1, ndl) * ATTENUATION;
-		DIFFUSE_LIGHT += LIGHT_COLOR / PI * step(0.15, l) * 0.9;
+		float a = smoothstep(-0.1, 0.35, ndl) * ATTENUATION;
+		DIFFUSE_LIGHT += LIGHT_COLOR / PI * (smoothstep(0.03, 0.06, a) * 0.2 + smoothstep(0.14, 0.19, a) * 0.3 + a * 0.5);
 	}
 }
 """
@@ -117,6 +209,50 @@ static func glow_material(color: Color) -> StandardMaterial3D:
 	return m
 
 
+static var _surfaces := {}
+
+
+## Gives a mesh made by box() a surface: 1 brick, 2 pavement, 3 grass, 4 planks.
+static func textured(mi: MeshInstance3D, surface: int) -> MeshInstance3D:
+	var key := "%d|%d" % [mi.material_override.get_instance_id(), surface]
+	if not _surfaces.has(key):
+		var m: ShaderMaterial = (mi.material_override as ShaderMaterial).duplicate(false)
+		m.set_shader_parameter("surface", surface)
+		_surfaces[key] = m
+	mi.material_override = _surfaces[key]
+	return mi
+
+
+static var _shaders := {}
+
+
+## A material from one of the scenery shaders in assets/shaders.
+static func scenery(shader: String, params := {}) -> ShaderMaterial:
+	if not _shaders.has(shader):
+		_shaders[shader] = load("res://assets/shaders/%s.gdshader" % shader)
+	var m := ShaderMaterial.new()
+	m.shader = _shaders[shader]
+	for k in params:
+		m.set_shader_parameter(k, params[k])
+	return m
+
+
+## A quick flash of real light: blasts and explosions light up the street around them.
+static func flash(tree: SceneTree, pos: Vector3, color: Color, energy := 5.0, reach := 12.0, time := 0.3) -> void:
+	if tree == null or tree.current_scene == null or not Gfx.lights():
+		return
+	var l := OmniLight3D.new()
+	l.light_color = color
+	l.light_energy = energy
+	l.omni_range = reach
+	l.light_volumetric_fog_energy = 2.0
+	tree.current_scene.add_child(l)
+	l.global_position = pos + Vector3.UP * 0.8
+	var tw := l.create_tween()
+	tw.tween_property(l, "light_energy", 0.0, time).set_ease(Tween.EASE_OUT)
+	tw.tween_callback(l.queue_free)
+
+
 static var _merged_mat: ShaderMaterial
 static var _merged_flat: ShaderMaterial
 
@@ -149,6 +285,8 @@ static func merged(parent: Node3D, pieces: Array, outline := true) -> MeshInstan
 		return null
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# Corner order of a face, as 0..1 across and up (upright faces have "up" as their u).
+	var uvs := [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
 	st.set_custom_format(0, SurfaceTool.CUSTOM_RGBA_FLOAT)
 	for p in pieces:
 		var size: Vector3 = p["size"]
@@ -178,6 +316,7 @@ static func merged(parent: Node3D, pieces: Array, outline := true) -> MeshInstan
 				order = [0, 2, 1, 0, 3, 2]
 			for k in order:
 				st.set_color(color.srgb_to_linear())
+				st.set_uv(uvs[k])
 				st.set_normal(basis * n)
 				st.set_custom(0, Color(center.x, center.y, center.z, g))
 				st.add_vertex(center + basis * quad[k])
@@ -315,6 +454,8 @@ static func burst(tree: SceneTree, pos: Vector3, color: Color, amount := 18, spe
 	tree.current_scene.add_child(p)
 	p.global_position = pos
 	p.emitting = true
+	if amount >= 20:
+		flash(tree, pos, color, 2.0 + amount * 0.06, 7.0 + amount * 0.12)
 	tree.create_timer(life + 0.4).timeout.connect(p.queue_free)
 
 

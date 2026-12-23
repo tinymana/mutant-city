@@ -59,20 +59,23 @@ void fragment() {
 		c = tooth_color.rgb;
 	}
 	ALBEDO = c;
-	EMISSION = e + flash.rgb;
+	// A sunset edge light so figures stand out from the street behind them.
+	float rim = smoothstep(0.62, 0.72, 1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0));
+	float from_above = clamp((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).y * 0.6 + 0.5, 0.0, 1.0);
+	vec3 edge = (ALBEDO * 0.55 + vec3(0.3, 0.17, 0.16)) * rim * from_above * 0.55;
+	EMISSION = edge + e + flash.rgb;
 }
 
 void light() {
 	float ndl = dot(NORMAL, LIGHT);
 	if (LIGHT_IS_DIRECTIONAL) {
-		float lit = step(0.5, ATTENUATION) * step(0.0, ndl);
+		float lit = smoothstep(0.35, 0.65, ATTENUATION) * smoothstep(-0.02, 0.04, ndl);
 		float band = ndl > 0.5 ? 1.0 : 0.74;
 		vec2 cell = fract(FRAGCOORD.xy / dot_scale) - 0.5;
 		float dots = step(length(cell), 0.34);
-		float shade = mix(0.45 - 0.12 * dots, band, lit);
-		DIFFUSE_LIGHT += LIGHT_COLOR / PI * shade;
+		DIFFUSE_LIGHT += LIGHT_COLOR / PI * mix(vec3(0.42, 0.4, 0.55) - 0.09 * dots, vec3(band), lit);
 	} else {
-		float l = smoothstep(0.0, 0.1, ndl) * ATTENUATION;
-		DIFFUSE_LIGHT += LIGHT_COLOR / PI * step(0.15, l) * 0.9;
+		float a = smoothstep(-0.1, 0.35, ndl) * ATTENUATION;
+		DIFFUSE_LIGHT += LIGHT_COLOR / PI * (smoothstep(0.03, 0.06, a) * 0.2 + smoothstep(0.14, 0.19, a) * 0.3 + a * 0.5);
 	}
 }
