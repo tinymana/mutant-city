@@ -32,6 +32,7 @@ func check(cond: bool, label: String) -> void:
 func _run() -> void:
 	var game: Node = get_node("/root/Game")
 	game.day_ends = false
+	Car.cook_chance = 0.0
 	game.district_seed = 12345
 	game.hero_file = "user://smoke_hero.json"
 	Rpg.file = "user://smoke_character.json"
@@ -45,6 +46,7 @@ func _run() -> void:
 	get_tree().current_scene = main
 	await _frames(10)
 	check(main != null and main.name == "Main", "main scene loads")
+	main.pulse.hospital_time = 9999.0
 	var district: District = main.district
 	var hero: Hero = main.hero
 	var director: ThreatDirector = main.director
@@ -746,6 +748,67 @@ func _run() -> void:
 	game.level = 5
 	Rpg.ensure_nemeses()
 	hero.refresh_stats()
+
+	# Crumbling concrete: holes, not whole floors; the city remembers.
+	game.reset_stats()
+	Rpg.debt = 12000
+	var cb: Building = null
+	for bb in district.buildings:
+		if bb.intact_floors() == bb.floors.size() and not bb.needs_repair() and bb.floors.size() >= 4 and not bb.tower:
+			cb = bb
+	var cf := cb.floors[1]
+	var face := cf.global_position + Vector3(0, 0, cf.size.z * 0.5)
+	cf.take_hit({"damage": 14.0, "building": 0.8, "source": hero, "point": face})
+	check(cf.crumble != null and cf.state == 1 and cf.crumble.standing < cf.crumble.total and cf.crumble.fraction() > 0.9, "one fireball knocks out a few blocks (%d of %d)" % [cf.crumble.total - cf.crumble.standing, cf.crumble.total])
+	for i in 6:
+		cf.take_hit({"damage": 14.0, "building": 0.8, "source": hero, "point": face})
+	await _frames(5)
+	check(cb.intact_floors() == cb.floors.size(), "seven fireballs punch a hole, the building stands (%d%%)" % int(cf.crumble.fraction() * 100))
+	var through := Combat.ray(hero, face + Vector3(0, 0, 3), face + Vector3(0, 0, -2), Combat.WORLD)
+	check(through.is_empty(), "you can fly through the hole")
+	check(Debris.here != null and Debris.here.active() > 0, "chunks of concrete fly (%d)" % Debris.here.active())
+	check(game.owed > 0, "the holes are on your bill (%s)" % game.money(game.owed))
+	var tries := 0
+	while cb.needs_repair() and tries < 20:
+		cb.repair_step()
+		tries += 1
+	await _frames(3)
+	check(cf.crumble == null and game.owed == 0, "patching the wall makes it solid and settles up")
+	through = Combat.ray(hero, face + Vector3(0, 0, 3), face + Vector3(0, 0, -2), Combat.WORLD)
+	check(not through.is_empty(), "the patched wall is solid again")
+	var hole := Crater.make(district, district.intersections[4], 3.0, true)
+	check(hole != null and game.owed == 20000, "a hard landing craters the street")
+	repair.scan()
+	check(repair.jobs.any(func(j: Dictionary) -> bool: return j["type"] == "pothole"), "a crater is a job")
+	hole.fill()
+	await _frames(2)
+	check(game.owed == 0, "filling it pays it off")
+	var pulse: CityPulse = main.pulse
+	pulse._measure(true)
+	var shut0 := pulse.closed.size()
+	var home0 := pulse.displaced
+	cb.damage_floor(0, 99999.0, cb.global_position)
+	await _frames(5)
+	pulse._measure(false)
+	check(pulse.closed.size() == shut0 + 1 and pulse.displaced > home0, "a collapse closes the shop and leaves people homeless (%s)" % pulse.line())
+	pulse.remember()
+	var kept: Dictionary = Rpg.city[district.style_id]
+	check(kept["ruins"].has(str(district.buildings.find(cb))), "the city remembers what fell")
+	cb.repair_step()
+	pulse._measure(false)
+	check(pulse.closed.size() == shut0, "rebuilding the ground floor reopens the shop")
+	check(pulse.pick_line(hero.global_position)[0] != "" and pulse.prices() > 0.5, "people have opinions")
+	var twin := District.new()
+	main.add_child(twin)
+	twin.generate(Island.seed_for(game.district_style, game.district_seed), game.district_style)
+	var same := twin.buildings.size() == district.buildings.size()
+	for i in mini(twin.buildings.size(), district.buildings.size()):
+		same = same and twin.buildings[i].floors.size() == district.buildings[i].floors.size()
+	check(same, "the same district grows back identical")
+	twin.queue_free()
+	await _frames(3)
+	game.owed = 0
+	game.trust = 100.0
 
 	# Your character survives closing the game.
 	Rpg.add_clout(77)

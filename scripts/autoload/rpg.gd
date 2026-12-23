@@ -155,6 +155,8 @@ var tallies := {}
 var nemeses: Array = []
 var jail: Array = []
 var memos := 0
+## What each district looks like after you (see city_pulse.gd).
+var city := {}
 ## Seconds left on a pep talk and on the insurance.
 var pep_t := 0.0
 var insured_t := 0.0
@@ -220,7 +222,7 @@ func save_character(force := false) -> void:
 		"clout": clout, "gear": gear, "bag": bag, "powers": powers, "missions": missions,
 		"story_done": story_done, "standing": standing, "missions_finished": missions_finished, "next_id": _next_id,
 		"role": role, "debt": debt, "pickups": pickups, "badges": badges, "title": title, "tallies": tallies,
-		"nemeses": nemeses, "jail": jail, "memos": memos,
+		"nemeses": nemeses, "jail": jail, "memos": memos, "blocks": city,
 	}
 	# Write beside the save and swap it in, so a crash mid-write can't eat your character.
 	var tmp := file + ".tmp"
@@ -242,6 +244,7 @@ func reset() -> void:
 	nemeses = []
 	jail = []
 	memos = 0
+	city = {}
 	pep_t = 0.0
 	insured_t = 0.0
 	clout = 0
@@ -291,6 +294,7 @@ func load_character() -> void:
 	nemeses = d.get("nemeses", [])
 	jail = d.get("jail", [])
 	memos = int(d.get("memos", 0))
+	city = d.get("blocks", {})
 
 
 # --- Gear -------------------------------------------------------------------------
@@ -678,8 +682,17 @@ func give_pickup(id := "") -> bool:
 	return true
 
 
+## Prices follow the mood of the block you're standing on.
+func pickup_price(id: String) -> int:
+	var m := 1.0
+	var s := get_tree().current_scene
+	if s and s.get("pulse"):
+		m = s.pulse.prices()
+	return int(round((int(PICKUPS[id]["price"]) + Game.level) * m))
+
+
 func buy_pickup(id: String) -> bool:
-	var p := int(PICKUPS[id]["price"]) + Game.level
+	var p := pickup_price(id)
 	if clout < p or int(pickups.get(id, 0)) >= PICKUP_MAX:
 		return false
 	clout -= p

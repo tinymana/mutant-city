@@ -108,6 +108,9 @@ func _show_help(text: String, color: Color) -> void:
 		_help.pixel_size = 0.01
 		_help.position.y = 2.6
 		add_child(_help)
+	_help.font_size = 84
+	_help.pixel_size = 0.01
+	_help.position.y = 2.6
 	_help.text = text
 	_help.modulate = color
 	_help.visible = true
@@ -160,6 +163,53 @@ func take_hit(info: Dictionary) -> void:
 	collision_layer = 0
 	avatar.ragdoll(push + Vector3.UP * 2.0)
 	_flee_from = info.get("point", global_position)
+
+
+## Hit by falling concrete.
+func crushed(by_hero: bool, from: Vector3) -> void:
+	if held or trapped or saved or avatar.ragdolling:
+		return
+	if by_hero:
+		Game.hurt_residents(1)
+		Game.cause_damage(30000, 5.0, global_position, "resident", self)
+	Comic.sfx(get_tree(), global_position + Vector3.UP * 2.2, "OW!", Color(1, 1, 1), 90)
+	_fall_t = 0.0
+	_angry = true
+	collision_layer = 0
+	avatar.ragdoll((global_position - from).normalized() * 3.0 + Vector3.UP * 2.0)
+	_flee_from = from
+
+
+## A building came down on them: stuck in the rubble until somebody digs them out.
+func bury(by_hero: bool) -> void:
+	if held or trapped or saved:
+		return
+	if avatar.ragdolling:
+		avatar.end_ragdoll()
+	trapped = true
+	if by_hero:
+		Game.hurt_residents(1)
+		Game.cause_damage(60000, 6.0, global_position, "resident buried", self)
+	_show_help("HELP! I'M UNDER HERE!", Color(1, 1, 1))
+	avatar.play("knock_down", 0.1)
+
+
+## A line in a speech bubble.
+func say(text: String, color := Color(1, 1, 1)) -> void:
+	if trapped or held or saved or avatar.ragdolling:
+		return
+	_show_help(text, color)
+	_help.font_size = 52
+	_help.pixel_size = 0.007
+	_help.position.y = 2.35
+	var tw := create_tween()
+	tw.tween_interval(3.2)
+	tw.tween_callback(func() -> void:
+		if not trapped and not saved and not held:
+			_help.visible = false
+			_help.font_size = 84
+			_help.pixel_size = 0.01
+			_help.position.y = 2.6)
 
 
 func eaten() -> void:

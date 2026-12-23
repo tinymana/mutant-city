@@ -15,6 +15,22 @@ uniform float dot_scale = 5.0;
 uniform bool use_vertex_color = false;
 // 0 plain, 1 brick wall, 2 pavement slabs, 3 grass, 4 planks
 uniform int surface = 0;
+uniform bool masked = false;
+uniform sampler2D mask : filter_nearest, repeat_disable;
+uniform vec3 mask_half = vec3(1.0);
+uniform vec3 mask_dim = vec3(1.0);
+
+// Which block of the wall is this, and is it still there? 0 yes, 0.5 its glass is gone, 1 gone.
+float block_state(vec3 p) {
+	bool side = abs(p.x) / mask_half.x > abs(p.z) / mask_half.z;
+	float along = side ? p.z / mask_half.z : p.x / mask_half.x;
+	int n = int(side ? mask_dim.y : mask_dim.x);
+	int rows = int(mask_dim.z);
+	int face = side ? (p.x > 0.0 ? 0 : 1) : (p.z > 0.0 ? 2 : 3);
+	int c = clamp(int((along * 0.5 + 0.5) * float(n)), 0, n - 1);
+	int r = clamp(int((p.y / mask_half.y * 0.5 + 0.5) * float(rows)), 0, rows - 1);
+	return texelFetch(mask, ivec2(c, face * rows + r), 0).r;
+}
 
 varying float glow;
 varying float dist;
@@ -79,10 +95,27 @@ void fragment() {
 	vec3 base = use_vertex_color ? COLOR.rgb : albedo.rgb;
 	vec3 e = emission_color.rgb;
 	float near = 1.0 - smoothstep(18.0, 75.0, dist);
+	float hit = 0.0;
+	if (masked && (use_vertex_color || abs(on.y) < 0.5)) {
+		hit = block_state(op);
+		if (hit > 0.75) {
+			discard;
+		}
+	}
 	if (glow > 5.0) {
 		// Windows are marked with glow + 10 and carry their own 0..1 coordinates.
 		vec3 g;
-		base = room(UV, base, step(10.05, glow), VIEW, NORMAL, normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz), g);
+		if (hit > 0.25) {
+			// Shattered: a dark hole with a few shards left in the frame.
+			vec2 q = UV - 0.5;
+			float a = (atan(q.y, q.x) / 6.2832 + 0.5) * 11.0 + seed * 5.0;
+			float cutoff = mix(0.2 + 0.34 * hash(vec2(floor(a), seed)), 0.2 + 0.34 * hash(vec2(floor(a) + 1.0, seed)), step(0.5, fract(a)));
+			float shard = step(cutoff + 0.16 * abs(fract(a) - 0.5), max(abs(q.x), abs(q.y)));
+			base = mix(vec3(0.05, 0.04, 0.08), vec3(0.6, 0.8, 0.9), shard);
+			g = base * 0.15;
+		} else {
+			base = room(UV, base, step(10.05, glow), VIEW, NORMAL, normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz), g);
+		}
 		e += g;
 	} else {
 		e += base * glow * 1.35;
@@ -143,8 +176,26 @@ uniform vec4 ink : source_color = vec4(0.05, 0.04, 0.08, 1.0);
 uniform float thickness = 0.04;
 uniform bool box_mode = false;
 uniform bool merged_mode = false;
+uniform bool masked = false;
+uniform sampler2D mask : filter_nearest, repeat_disable;
+uniform vec3 mask_half = vec3(1.0);
+uniform vec3 mask_dim = vec3(1.0);
+
+// Which block of the wall is this, and is it still there? 0 yes, 0.5 its glass is gone, 1 gone.
+float block_state(vec3 p) {
+	bool side = abs(p.x) / mask_half.x > abs(p.z) / mask_half.z;
+	float along = side ? p.z / mask_half.z : p.x / mask_half.x;
+	int n = int(side ? mask_dim.y : mask_dim.x);
+	int rows = int(mask_dim.z);
+	int face = side ? (p.x > 0.0 ? 0 : 1) : (p.z > 0.0 ? 2 : 3);
+	int c = clamp(int((along * 0.5 + 0.5) * float(n)), 0, n - 1);
+	int r = clamp(int((p.y / mask_half.y * 0.5 + 0.5) * float(rows)), 0, rows - 1);
+	return texelFetch(mask, ivec2(c, face * rows + r), 0).r;
+}
+varying vec3 op;
 
 void vertex() {
+	op = VERTEX;
 	if (merged_mode) {
 		// Each merged box stores its own center, so the hull grows from that box's middle.
 		VERTEX += sign(VERTEX - CUSTOM0.xyz) * thickness;
@@ -156,6 +207,9 @@ void vertex() {
 }
 
 void fragment() {
+	if (masked && block_state(op) > 0.75) {
+		discard;
+	}
 	ALBEDO = ink.rgb;
 }
 """

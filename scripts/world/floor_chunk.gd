@@ -14,6 +14,8 @@ var base_color := Color.WHITE
 var _smoke: CPUParticles3D
 ## On fire (a city job): smoke and flames until a hero puts it out.
 var burning := false
+## Set once the walls start losing blocks.
+var crumble: Crumble
 var burn_time := 0.0
 var _flames: CPUParticles3D
 
@@ -47,7 +49,7 @@ func take_hit(info: Dictionary) -> void:
 	var dmg := float(info.get("damage", 0.0)) * float(info.get("building", 1.0))
 	if dmg <= 0.0:
 		return
-	building.damage_floor(index, dmg, info.get("point", global_position), Combat.by_hero(info))
+	building.damage_floor(index, dmg, info.get("point", global_position), Combat.by_hero(info), info.get("source"))
 
 
 ## The closest point on this floor to a blast, so cone attacks can tell which side was hit.
@@ -64,13 +66,38 @@ func apply_hp(value: float) -> void:
 	var new_state := 0
 	if hp <= 0.0:
 		new_state = 3
-	elif frac < 0.34:
+	elif frac < 0.45:
 		new_state = 2
-	elif frac < 0.67:
+	elif frac < 0.995:
 		new_state = 1
 	if new_state != state and new_state < 3:
 		_show_state(new_state)
 	state = new_state
+
+
+## The wall loses blocks until what's standing matches the health that's left. The
+## knocked-out ones become debris thrown away from the blast.
+func crumble_to_hp(at: Vector3, source: Object, most_debris := 9) -> int:
+	if crumble == null:
+		crumble = Crumble.new()
+		add_child(crumble)
+		crumble.setup(self)
+	var keep := int(round(crumble.total * (Crumble.HOLDS + (1.0 - Crumble.HOLDS) * hp / max_hp)))
+	var lost := crumble.knock_out(crumble.standing - keep, to_local(at))
+	var step := maxi(1, int(ceil(lost.size() / float(most_debris))))
+	for k in range(0, lost.size(), step):
+		var p := to_global(lost[k])
+		var out := (p - global_position)
+		out.y = 0.0
+		var away := (p - at).limit_length(1.0)
+		Debris.throw(p + out.normalized() * 0.4, out.normalized() * randf_range(2.0, 6.0) + away * 2.0 + Vector3.UP * randf_range(0.5, 4.0), base_color.lerp(Color(0.6, 0.58, 0.6), 0.5), crumble.cell * randf_range(0.6, 1.05), source)
+	return lost.size()
+
+
+func whole_again() -> void:
+	if crumble:
+		crumble.clear()
+		crumble = null
 
 
 func _show_state(s: int) -> void:
@@ -84,12 +111,9 @@ func _show_state(s: int) -> void:
 			if _smoke:
 				_smoke.emitting = false
 		1:
-			m.set_shader_parameter("albedo", base_color.darkened(0.18))
-			mesh.rotation = Vector3(randf_range(-0.015, 0.015), 0, randf_range(-0.015, 0.015))
+			pass
 		2:
-			m.set_shader_parameter("albedo", base_color.darkened(0.4))
-			mesh.scale = Vector3(0.97, 0.94, 0.97)
-			mesh.rotation = Vector3(randf_range(-0.03, 0.03), 0, randf_range(-0.03, 0.03))
+			m.set_shader_parameter("albedo", base_color.darkened(0.12))
 			_start_smoke()
 	for c in get_children():
 		if c.has_method("on_floor_state"):
@@ -126,6 +150,8 @@ func _start_smoke() -> void:
 
 
 func set_destroyed(destroyed: bool) -> void:
+	if not destroyed:
+		whole_again()
 	for c in get_children():
 		if c is CollisionShape3D:
 			(c as CollisionShape3D).set_deferred("disabled", destroyed)

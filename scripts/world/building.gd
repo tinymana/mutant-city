@@ -30,6 +30,11 @@ var stories := 1
 ## The top section's footprint (skyscrapers step in as they rise); the roof sits on it.
 var top_size := Vector2(12, 12)
 var tower := false
+## Water towers and billboards up top.
+var roof_props: Array[RoofProp] = []
+var shop: Storefront
+## Concrete is tougher than it was: it takes this much more to bring a floor down.
+const TOUGH := 2.2
 
 
 ## A skyscraper: `sections` stacked sections of `per` storeys each, stepping in at about
@@ -57,10 +62,10 @@ func build_tower(size: Vector2, sections: int, per: int, color: Color, window_co
 		f.position = Vector3(0, floor_h * (i + 0.5), 0)
 		_rest_y.append(f.position.y)
 		var shade := color.darkened(0.05) if i % 2 == 1 else color
-		f.setup(self, i, s, shade, 110.0 * per * (1.4 if i == 0 else 1.0))
+		f.setup(self, i, s, shade, TOUGH * 110.0 * per * (1.4 if i == 0 else 1.0))
 		_add_detail(f, i, s, window_color, rng, 0.0, lit_pattern, per)
 		if i == 0:
-			var shop := Storefront.new()
+			shop = Storefront.new()
 			f.add_child(shop)
 			shop.position = Vector3(0, -floor_h * 0.5 + FLOOR_H * 0.5, front.z * s.z * 0.5)
 			shop.rotation.y = 0.0 if front.z > 0.0 else PI
@@ -91,10 +96,10 @@ func build(size: Vector2, floor_count: int, color: Color, window_color: Color, r
 		f.position = Vector3(0, floor_h * (i + 0.5), 0)
 		_rest_y.append(f.position.y)
 		var shade := color.darkened(0.06) if i % 2 == 1 else color
-		f.setup(self, i, s, shade, 140.0 if i == 0 else 110.0)
+		f.setup(self, i, s, shade, TOUGH * (140.0 if i == 0 else 110.0))
 		_add_detail(f, i, s, window_color, rng, fire_escape_side, lit_pattern)
 		if i == 0:
-			var shop := Storefront.new()
+			shop = Storefront.new()
 			f.add_child(shop)
 			shop.position = Vector3(0, 0, front.z * s.z * 0.5)
 			shop.rotation.y = 0.0 if front.z > 0.0 else PI
@@ -211,8 +216,12 @@ func _build_roof(rng: RandomNumberGenerator) -> void:
 
 func _water_tower(rng: RandomNumberGenerator) -> void:
 	var tower := Node3D.new()
-	_roof.add_child(tower)
-	tower.position = Vector3(rng.randf_range(-top_size.x * 0.2, top_size.x * 0.2), 0.35, rng.randf_range(-top_size.y * 0.2, top_size.y * 0.2))
+	var rp := RoofProp.new()
+	_roof.add_child(rp)
+	rp.add_child(tower)
+	rp.setup(self, tower, Vector3(2.8, 5.2, 2.8), true)
+	roof_props.append(rp)
+	rp.position = Vector3(rng.randf_range(-top_size.x * 0.2, top_size.x * 0.2), 0.35, rng.randf_range(-top_size.y * 0.2, top_size.y * 0.2))
 	var legs: Array = []
 	for leg in [Vector3(-0.8, 1.0, -0.8), Vector3(0.8, 1.0, -0.8), Vector3(-0.8, 1.0, 0.8), Vector3(0.8, 1.0, 0.8)]:
 		legs.append({"size": Vector3(0.18, 2.0, 0.18), "pos": leg, "color": Color(0.25, 0.2, 0.25)})
@@ -278,8 +287,12 @@ func _billboard(rng: RandomNumberGenerator) -> void:
 	]
 	var ad: Array = ADS[rng.randi_range(0, ADS.size() - 1)]
 	var board := Node3D.new()
-	_roof.add_child(board)
-	board.position = Vector3(0, 0.35, 0)
+	var rp := RoofProp.new()
+	_roof.add_child(rp)
+	rp.add_child(board)
+	rp.setup(self, board, Vector3(minf(top_size.x * 0.8, 9.0), 5.6, 0.8), false)
+	roof_props.append(rp)
+	rp.position = Vector3(0, 0.35, 0)
 	board.rotation.y = 0.0 if front_dir.z > 0.0 else PI
 	var w := minf(top_size.x * 0.8, 9.0)
 	Comic.merged(board, [
@@ -343,19 +356,71 @@ func intact_floors() -> int:
 	return n
 
 
-func damage_floor(i: int, dmg: float, point: Vector3, by_hero := false) -> void:
+## Knocks a few blocks out without the usual cost (falling roofs, old damage).
+func scar(i: int, blocks: int, point: Vector3) -> void:
+	var f := floors[i]
+	if f.state >= 3:
+		return
+	var per := f.max_hp / maxf(1.0, 200.0)
+	f.apply_hp(maxf(f.max_hp * 0.05, f.hp - per * blocks * 1.5))
+	f.crumble_to_hp(point, null, 3)
+	changed.emit()
+
+
+## Old damage from an earlier day: floors from `i` up are gone, no drama.
+func ruin_from(i: int) -> void:
+	for k in range(i, floors.size()):
+		var f := floors[k]
+		if f.state < 3:
+			f.set_destroyed(true)
+			f.set_meta("doomed", true)
+			_rubble_amount += 1
+	_rubble_shown = _rubble_amount
+	_roof.visible = false
+	_set_roof_solid(false)
+	_update_rubble()
+
+
+func _set_roof_solid(on: bool) -> void:
+	for r in roof_props:
+		if is_instance_valid(r) and not r.broken:
+			r.collision_layer = Combat.PROPS if on else 0
+
+
+## People caught under a collapse: some get trapped in the rubble until somebody digs.
+func _bury(by_hero: bool) -> void:
+	var caught := 0
+	for c in get_tree().get_nodes_in_group("civilians"):
+		var civ := c as Civilian
+		if civ == null or civ.trapped or civ.saved or caught >= 4:
+			continue
+		var d := (civ.global_position - global_position).abs()
+		if d.x < footprint.x * 0.5 + 4.0 and d.z < footprint.y * 0.5 + 4.0:
+			civ.bury(by_hero)
+			caught += 1
+
+
+func damage_floor(i: int, dmg: float, point: Vector3, by_hero := false, source: Variant = null) -> void:
 	var f := floors[i]
 	if f.state >= 3:
 		return
 	# A building with floors already down is weakened: everything hits it harder.
 	if intact_floors() < floors.size():
 		dmg *= 1.5
+	if not by_hero:
+		dmg *= TOUGH
 	var before := f.hp
 	f.apply_hp(f.hp - dmg)
+	var src: Object = source if is_instance_valid(source) else null
+	var blocks := f.crumble_to_hp(point, src)
+	if blocks >= 4:
+		Comic.burst(get_tree(), point, Color(0.66, 0.63, 0.66), mini(8 + blocks, 19), 5.0, 0.5, 0.7)
+		if randf() < 0.35:
+			Comic.sfx(get_tree(), point + Vector3.UP, ["CRUMBLE!", "KRAK!", "KRUNCH!", "CHUNK!"].pick_random(), Color(0.95, 0.9, 0.85), 80)
 	if by_hero:
 		# Chipping a building costs a little; knocking it down costs a lot (see collapse_from).
 		var lost := before - f.hp
-		Game.cause_damage(int(lost * 250.0), lost * 0.02, point, "wall", f)
+		Game.cause_damage(int(lost * 115.0), lost * 0.009, point, "wall", f)
 	if f.state >= 3:
 		collapse_from(i, point, by_hero)
 	changed.emit()
@@ -391,6 +456,10 @@ func collapse_from(i: int, point: Vector3, by_hero := false) -> void:
 				Game.cause_damage(150000, 2.0 if n < 7 else 0.0, point, "floor", fk)
 				n += 1
 	floors_lost.emit(lost)
+	_bury(by_hero)
+	for r in roof_props:
+		if is_instance_valid(r) and not r.broken and randf() < 0.6:
+			r.knock_off(Vector3.ZERO, null)
 	Comic.sfx(get_tree(), point + Vector3.UP * 2.0, ["KRAKOOM!", "CRUNCH!", "KRASH!"].pick_random(), Color(1.0, 0.6, 0.15), 160)
 	_collapse_gen += 1
 	_cascade(_collapse_gen)
@@ -416,6 +485,9 @@ func _cascade(gen: int) -> void:
 		var dust := f.global_position + Vector3.UP * floor_h * 0.5
 		Comic.burst(get_tree(), dust, base_color.darkened(0.3), 18, 7.0, 0.7, 0.9)
 		Comic.burst(get_tree(), dust, Color(0.55, 0.5, 0.6), 12, 4.0, 1.1, 1.2)
+		for q in 7:
+			var side := Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)).normalized()
+			Debris.throw(f.global_position + side * footprint.x * 0.5, side * randf_range(4.0, 10.0) + Vector3.UP * randf_range(1.0, 5.0), base_color.lerp(Color(0.6, 0.58, 0.6), 0.5), randf_range(0.6, 1.3), null)
 		if randf() < 0.45:
 			Comic.sfx(get_tree(), dust + Vector3.UP * 2.0, ["KRAK!", "CRUNCH!", "RRUMBLE…", "KRASH!"].pick_random(), Color(1.0, 0.65, 0.2), 110)
 		var tw := f.create_tween()
@@ -508,6 +580,8 @@ func repair_step() -> String:
 			_update_rubble()
 			if intact_floors() == floors.size():
 				_roof.visible = true
+				for r in roof_props:
+					r.restore()
 				_roof.position.y = floor_h * floors.size()
 			Comic.burst(get_tree(), f.global_position, Color(1.0, 0.85, 0.2), 16, 5.0, 0.4, 0.6)
 			changed.emit()
@@ -518,6 +592,9 @@ func repair_step() -> String:
 			worst = f
 	if worst:
 		worst.set_destroyed(false)
+		if worst.index == floors.size() - 1:
+			for r in roof_props:
+				r.restore()
 		Game.repair_blame(worst, worst.global_position)
 		Comic.burst(get_tree(), worst.global_position, Color(0.6, 1.0, 0.6), 12, 4.0, 0.35, 0.5)
 		changed.emit()

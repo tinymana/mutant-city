@@ -67,7 +67,7 @@ func add(amount: int, what: String) -> void:
 	if what.begins_with("residents:"):
 		counts["residents"] = int(counts.get("residents", 0)) + int(what.get_slice(":", 1))
 		what = "wall"
-	var cat := "floors" if what == "floor" else ("buses" if what == "bus" else ("cars" if what == "car" else ("residents" if what == "resident" else ("" if what == "wall" else "stuff"))))
+	var cat := "floors" if what == "floor" else ("buses" if what == "bus" else ("cars" if what == "car" else ("residents" if what.begins_with("resident") else ("" if what == "wall" else "stuff"))))
 	if cat != "":
 		counts[cat] = int(counts.get(cat, 0)) + 1
 	# Chip damage alone doesn't earn the big counter; real wrecks do.

@@ -275,6 +275,15 @@ func _remove_beacon() -> void:
 
 ## How many crews hang around: more in a dangerous district.
 func _crew_target() -> int:
+	var extra := 0
+	var m := get_tree().current_scene
+	# A block that's given up is easy pickings.
+	if m and m.get("pulse") and m.pulse.mood < 40.0:
+		extra = 1
+	return _crew_base() + extra
+
+
+func _crew_base() -> int:
 	return 3 + int(threat / 25.0)
 
 

@@ -21,7 +21,7 @@ static func report(stats: Dictionary, trust: float, owed: int, district: String,
 	var wreck := int(stats.get("biggest_wreck", 0))
 	var vols := int(stats.get("volunteer_fixes", 0))
 	var score := kos * 1.0 + won * 6.0 - lost * 6.0 + titans * 25.0 + jobs_done * 1.5 + saved * 2.0 + fires * 3.0 \
-		- hurt * 5.0 - owed / 150000.0 + (trust - 70.0) * 0.3
+		- hurt * 5.0 - int(stats.get("displaced", 0)) * 0.15 - int(stats.get("hospital", 0)) * 4.0 - owed / 150000.0 + (trust - 70.0) * 0.3
 	var tone := "neutral"
 	if score >= 18.0 and hurt <= 2 and trust >= 60.0:
 		tone = "good"
@@ -61,6 +61,13 @@ static func report(stats: Dictionary, trust: float, owed: int, district: String,
 		stories.append("%s got away, waving a stack of bills with our hero's name on them." % str(stats.get("nemesis_name", "A villain")))
 	if hurt > 0:
 		stories.append("%d resident%s hurt in the crossfire." % [hurt, " was" if hurt == 1 else "s were"])
+	var shut: Array = stats.get("shops_closed", [])
+	if not shut.is_empty():
+		stories.push_front("Closed tonight: %s%s." % [", ".join(shut.slice(0, 3)).capitalize(), " and %d more" % (shut.size() - 3) if shut.size() > 3 else ""])
+	if int(stats.get("displaced", 0)) > 0:
+		stories.push_front("%d residents have no home to go back to tonight." % int(stats["displaced"]))
+	if int(stats.get("hospital", 0)) > 0:
+		stories.append("%d taken to the hospital after waiting too long for help." % int(stats["hospital"]))
 	if vols > 0:
 		stories.append("Neighbors pitched in %d time%s to fix things up." % [vols, "" if vols == 1 else "s"])
 	stories.append("Gazette poll: %d%% of residents trust their hero." % int(round(trust)))

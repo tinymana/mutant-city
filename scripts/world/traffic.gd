@@ -11,6 +11,7 @@ const CLEAR := 7.0
 var district: District
 var vehicles: Array[Vehicle] = []
 var target_count := 12
+var base_count := 12
 var _xs: Array[float] = []
 var _zs: Array[float] = []
 var _respawn := 0.0
@@ -25,6 +26,7 @@ func setup(d: District, street_x: Array[float], street_z: Array[float]) -> void:
 	_xs = street_x
 	_zs = street_z
 	target_count = int(round(12.0 * float({"financial": 1.25, "midtown": 1.25, "uptown": 1.0, "docks": 0.7, "oldquarter": 0.6}.get(d.style_id, 1.0))))
+	base_count = target_count
 	for k in target_count:
 		spawn(k)
 

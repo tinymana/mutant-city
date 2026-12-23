@@ -129,6 +129,10 @@ func _select(id: String) -> void:
 	_facts.text = " · ".join(lines)
 	_hot_tag.text = "⚠ RED HAND ACTIVITY REPORTED!" if id == _hot else "QUIET… FOR NOW"
 	_hot_tag.add_theme_color_override("font_color", UIKit.RED if id == _hot else Color(0.35, 0.55, 0.35))
+	var past: Dictionary = Rpg.city.get(id, {})
+	if not past.is_empty() and int(past.get("seed", 0)) == Game.district_seed:
+		var shut: Array = past.get("closed", [])
+		_facts.text += "\nMood when you left: %d%%%s%s." % [int(past.get("mood", 70)), ("  ·  %d shops closed" % shut.size()) if not shut.is_empty() else "", ("  ·  %d homeless" % int(past["displaced"])) if int(past.get("displaced", 0)) > 0 else ""]
 	queue_redraw()
 	var ch := Rpg.next_chapter()
 	if not ch.is_empty() and ch["style"] == id and Game.level >= int(ch["level"]) and not Rpg.has_mission(ch["id"]):

@@ -62,6 +62,7 @@ func _area() -> void:
 		return
 	var pos := hero.global_position
 	Comic.ring(hero.get_tree(), pos, 8.0, color, 0.35)
+	hero._crack_street(3.6)
 	Comic.burst(hero.get_tree(), pos, Color(0.75, 0.7, 0.65), 50, 12.0, 0.7, 0.8)
 	Comic.sfx(hero.get_tree(), pos + Vector3.UP * 2.0, "KA-THOOM!", color, 170)
 	Combat.hit_sphere(hero, pos + Vector3.UP, 7.5, info(60.0, {"push": 11.0, "pop": 9.0, "building": 2.0, "stun": 0.8}), Combat.HERO_TARGETS)

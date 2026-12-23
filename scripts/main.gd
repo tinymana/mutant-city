@@ -10,6 +10,7 @@ var volunteers: Volunteers
 var jobs: CityJobs
 var hud: Hud
 var life: CityLife
+var pulse: CityPulse
 var _sky: ShaderMaterial
 var _sun: DirectionalLight3D
 var _env: Environment
@@ -60,6 +61,14 @@ func _ready() -> void:
 	add_child(hud)
 	hud.bind(self)
 	life.start()
+	pulse = CityPulse.new()
+	pulse.name = "CityPulse"
+	pulse.district = district
+	pulse.hero = hero
+	pulse.jobs = jobs
+	pulse.director = director
+	add_child(pulse)
+	pulse.start()
 	district.floors_lost.connect(func(n: int) -> void: director.threat = minf(100.0, director.threat + n))
 	jobs.job_done.connect(func(t: String, _xp: int) -> void:
 		director.threat = maxf(0.0, director.threat - 2.0))

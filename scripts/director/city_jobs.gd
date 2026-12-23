@@ -18,6 +18,7 @@ const COLORS := {
 	"rebuild": Color(1.0, 0.8, 0.1), "clear": Color(1.0, 0.5, 0.2), "rescue": Color(0.4, 1.0, 0.5),
 	"serve": Color(0.45, 0.8, 1.0), "cleanup": Color(0.85, 0.6, 1.0), "help": Color(1.0, 0.55, 0.75),
 	"fire": Color(1.0, 0.35, 0.15), "traffic": Color(0.4, 0.9, 1.0),
+	"pothole": Color(0.95, 0.75, 0.55),
 }
 
 var hero: Hero
@@ -44,6 +45,11 @@ func _process(delta: float) -> void:
 		spawn_ambient()
 	_burn(delta)
 	_work(delta)
+	# Beams are for finding a job from afar: up close they'd only block the view.
+	for j in jobs:
+		var m: Node3D = j.get("marker")
+		if is_instance_valid(m):
+			(m.get_node("Beam") as Node3D).visible = m.global_position.distance_to(hero.global_position) > 24.0
 
 
 # --- Finding work ----------------------------------------------------------------
@@ -74,6 +80,9 @@ func scan() -> void:
 			_add_job("cleanup", bi, broken[0].home_position(), clampi(int(ceil(broken.size() / 2.0)), 1, 5))
 		elif broken.is_empty() and not j.is_empty():
 			_remove(j)
+	for k in district.craters:
+		if is_instance_valid(k) and not k.fixed and _job_for(k, "pothole").is_empty():
+			_add_job("pothole", k, k.global_position, 1)
 	for civ in district.civilians:
 		if is_instance_valid(civ) and civ.trapped and not civ.saved and _job_for(civ, "rescue").is_empty() and _job_for(civ, "help").is_empty():
 			_add_job("help" if civ.has_meta("blame") else "rescue", civ, civ.global_position, 1)
@@ -145,7 +154,7 @@ func _burn(delta: float) -> void:
 		f.burn_time += delta
 		if f.burn_time > FIRE_TIME:
 			f.extinguish()
-			(f.building as Building).damage_floor(f.index, f.max_hp * 0.8, f.global_position)
+			(f.building as Building).damage_floor(f.index, f.max_hp * 0.3, f.global_position)
 			Comic.sfx(get_tree(), f.global_position + Vector3.UP * 3.0, "IT'S SPREADING!", Color(1.0, 0.35, 0.15), 120)
 			_remove(j)
 
@@ -197,6 +206,7 @@ func _marker(pos: Vector3, type: String) -> Node3D:
 	beam.mesh = cm
 	beam.material_override = Comic.glow_material(Color(color.r, color.g, color.b, 0.28))
 	beam.position.y = 20.0
+	beam.name = "Beam"
 	m.add_child(beam)
 	var ringm := MeshInstance3D.new()
 	var tm := TorusMesh.new()
@@ -241,6 +251,8 @@ static func title(type: String, steps: int) -> String:
 			return "PUT OUT FIRE"
 		"traffic":
 			return "CLEAR TRAFFIC"
+		"pothole":
+			return "FILL THE CRATER"
 	return type.to_upper()
 
 
@@ -283,7 +295,7 @@ func _speed(type: String) -> float:
 
 
 func _need(type: String) -> float:
-	return {"rebuild": 1.4, "clear": 1.6, "rescue": 2.0, "serve": 1.2, "cleanup": 1.3, "help": 1.6, "fire": 1.5, "traffic": 1.2}[type]
+	return {"rebuild": 1.4, "clear": 1.6, "rescue": 2.0, "serve": 1.2, "cleanup": 1.3, "help": 1.6, "fire": 1.5, "traffic": 1.2, "pothole": 1.2}[type]
 
 
 func _verb(type: String) -> String:
@@ -303,6 +315,8 @@ func _verb(type: String) -> String:
 			return "DOUSE THE FLAMES" if p == "hydro" else "SMOTHER THE FIRE"
 		"traffic":
 			return "DIRECT TRAFFIC"
+		"pothole":
+			return "PATCH THE STREET"
 	return "HAND OUT SUPPLIES"
 
 
@@ -390,6 +404,13 @@ func _complete_step(job: Dictionary) -> void:
 			xp = 10
 			Game.bump("jams_cleared")
 			Comic.sfx(get_tree(), pos + Vector3.UP * 3.0, ["BEEP BEEP!", "MOVE ALONG!", "TRAFFIC CLEARED!"].pick_random(), Color(0.4, 0.9, 1.0), 100)
+		"pothole":
+			var k := job["node"] as Crater
+			if is_instance_valid(k):
+				k.fill()
+			xp = 9
+			Game.bump("potholes")
+			Comic.sfx(get_tree(), pos + Vector3.UP * 2.0, "SMOOTH!", Color(0.95, 0.75, 0.55), 90)
 		"serve":
 			xp = 10
 			Game.bump("served")

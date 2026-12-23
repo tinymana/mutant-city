@@ -427,7 +427,7 @@ func _contact_page() -> void:
 	list.add_child(shop)
 	for id in Rpg.PICKUP_ORDER:
 		var pk: Dictionary = Rpg.PICKUPS[id]
-		var price := int(pk["price"]) + Game.level
+		var price := Rpg.pickup_price(id)
 		var cv := _card(shop, pk["color"])
 		cv.add_child(UIKit.label("%s  ×%d" % [pk["name"], int(Rpg.pickups.get(id, 0))], 24, pk["color"]))
 		var tx := _text(pk["text"], 18, DIM, 280)

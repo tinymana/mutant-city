@@ -551,6 +551,7 @@ func _land_from_flight(hard: bool) -> void:
 	Comic.ring(get_tree(), global_position, 6.0, glow, 0.35)
 	Comic.burst(get_tree(), global_position + Vector3.UP * 0.3, Color(0.75, 0.7, 0.65), 24, 8.0, 0.5, 0.6)
 	Comic.sfx(get_tree(), global_position + Vector3.UP * 1.5, "THOOM!", Color(1.0, 0.8, 0.3), 130)
+	_crack_street(2.4)
 	Combat.hit_sphere(self, global_position, 5.0, {"damage": 14.0 * damage_mult(), "source": self, "push": 12.0, "pop": 5.0, "building": 0.2, "kind": "heavy"}, Combat.ENEMIES | Combat.PROPS)
 	shake(0.6)
 
@@ -866,6 +867,12 @@ func _use_movement_power(dir: Vector3) -> void:
 			Comic.sfx(get_tree(), global_position + Vector3.UP * 2.0, "ZOOM!", Game.power_info()["glow"], 90)
 
 
+func _crack_street(r: float) -> void:
+	var m := get_tree().current_scene
+	if m and m.get("district"):
+		Crater.make(m.district, global_position, r * Roles.trait_of("walls"), true)
+
+
 func _landed() -> void:
 	var hspeed := Vector2(velocity.x, velocity.z).length()
 	if _peak_fall < -24.0 and movement == "super_leap" or (Game.has_quirk("heavy") and _peak_fall < -16.0):
@@ -873,6 +880,7 @@ func _landed() -> void:
 		Comic.ring(get_tree(), global_position, 7.0, Game.power_info()["glow"], 0.35)
 		Comic.burst(get_tree(), global_position + Vector3.UP * 0.3, Color(0.75, 0.7, 0.65), 22, 8.0, 0.5, 0.6)
 		Comic.sfx(get_tree(), global_position + Vector3.UP, "THOOM!", Color(1.0, 0.8, 0.3), 120)
+		_crack_street(3.0)
 		Combat.hit_sphere(self, global_position, 6.0, {"damage": 20.0 * damage_mult(), "source": self, "push": 10.0, "pop": 4.0, "building": 0.4, "kind": "heavy"}, Combat.ENEMIES | Combat.PROPS)
 		shake(0.5)
 	elif _peak_fall < -18.0 and hspeed > 6.0:

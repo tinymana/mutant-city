@@ -21,6 +21,9 @@ var _flight := 0.0
 var wreck_cost := 40000
 var wreck_trust := 2.5
 var wreck_what := "car"
+## How often a burning wreck goes off a moment later (tests set this to 0).
+static var cook_chance := 0.6
+var _hero_did_it: Object
 
 
 func setup(rng: RandomNumberGenerator) -> void:
@@ -124,6 +127,7 @@ func take_hit(info: Dictionary) -> void:
 	if hp <= 0.0:
 		if Combat.by_hero(info):
 			Game.cause_damage(wreck_cost, wreck_trust, global_position, wreck_what, self)
+			_hero_did_it = info.get("source")
 		_wreck()
 
 
@@ -155,6 +159,25 @@ func _wreck() -> void:
 	_fire.position.y = 1.4
 	add_child(_fire)
 	wrecked.emit()
+	if randf() < cook_chance:
+		cook_off()
+
+
+## The fire reaches the gas tank. Anything nearby goes with it, and if you started it,
+## all of that is yours too.
+func cook_off() -> void:
+	await get_tree().create_timer(randf_range(1.3, 2.4)).timeout
+	if cleared or not is_inside_tree():
+		return
+	var p := global_position + Vector3.UP * 0.6
+	var src: Object = _hero_did_it if is_instance_valid(_hero_did_it) else null
+	Comic.sfx(get_tree(), p + Vector3.UP * 3.0, ["KA-BOOOM!", "GAS TANK!", "BA-DOOM!"].pick_random(), Color(1.0, 0.5, 0.12), 160)
+	Comic.ring(get_tree(), p, 6.5, Color(1.0, 0.55, 0.2), 0.4)
+	Comic.burst(get_tree(), p, Color(1.0, 0.55, 0.15), 50, 12.0, 0.8, 0.8)
+	freeze = false
+	apply_central_impulse(Vector3(randf_range(-2, 2), 7.0, randf_range(-2, 2)) * mass)
+	apply_torque_impulse(Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * mass * 3.0)
+	Combat.hit_sphere(self, p, 6.5, {"damage": 40.0, "source": src if src else self, "building": 1.6, "push": 14.0, "pop": 6.0, "slot": -1}, Combat.WORLD | Combat.ENEMIES | Combat.PROPS | (Combat.CIVILIANS if src else Combat.HERO))
 
 
 func clear_wreck() -> void:

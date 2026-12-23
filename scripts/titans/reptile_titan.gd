@@ -706,6 +706,8 @@ func _footfall(leg: String) -> void:
 	Comic.burst(get_tree(), p, Color(0.62, 0.56, 0.5), 16, 9.0, 1.4, 0.7)
 	if randf() < 0.35:
 		Comic.sfx(get_tree(), p + Vector3.UP * 5.0, ["BOOM!", "THOOM!", "KRUNCH!"].pick_random(), Color(0.95, 0.8, 0.6), 120)
+	if get_tree().current_scene and get_tree().current_scene.get("district"):
+		Crater.make(get_tree().current_scene.district, Vector3(p.x, 0.0, p.z), 4.0, false)
 	Combat.hit_sphere(self, p, 8.5, {"damage": 25.0, "source": self, "building": 2.5, "push": 14.0, "pop": 6.0}, Combat.ENEMY_TARGETS)
 	shake(p, 0.6)
 

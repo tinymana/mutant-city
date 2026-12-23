@@ -5,6 +5,7 @@ extends CanvasLayer
 ## plus the pause menu and the end-of-issue debrief.
 
 var _gfx: Button
+var _mood: Label
 var _pickups: Array[Dictionary] = []
 var _site_title := ""
 var main: Node
@@ -274,7 +275,7 @@ func _build_target(root: Control) -> void:
 	_target_box = UIKit.pad(UIKit.panel(UIKit.NIGHT), 20, 12)
 	_target_box.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	_target_box.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_target_box.position.y = 108
+	_target_box.position.y = 136
 	_target_box.custom_minimum_size = Vector2(360, 0)
 	_target_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_target_box.visible = false
@@ -535,6 +536,8 @@ func _build_event_bar(root: Control) -> void:
 	row.add_child(_event_sub)
 	_event_bar = UIKit.bar(UIKit.GOLD, 20)
 	v.add_child(_event_bar)
+	_mood = UIKit.label("", 18, Color(0.35, 0.3, 0.45), false)
+	v.add_child(_mood)
 
 
 func _build_caption(root: Control) -> void:
@@ -910,6 +913,7 @@ func _update_jobs() -> void:
 	if near.is_empty() and ev == Vector3.ZERO:
 		lines.append("All quiet. Explore, or press R.")
 	_repair_label.text = "CITY JOBS (%d)\n%s" % [main.jobs.jobs.size(), "\n".join(lines)]
+	_mood.text = main.pulse.line() if main.get("pulse") else ""
 
 
 func _direction(p: Vector3) -> String:

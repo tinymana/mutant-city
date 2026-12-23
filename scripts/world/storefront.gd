@@ -15,6 +15,10 @@ var _glass: MeshInstance3D
 var _awning: Node3D
 var _sign: Node3D
 var _state := 0
+var shop_name := "SHOP"
+var _label: Label3D
+var _shut: Node3D
+var _tint := Color.WHITE
 
 
 func build(width: float, height: float, frame_color: Color, rng: RandomNumberGenerator) -> void:
@@ -53,7 +57,9 @@ func build(width: float, height: float, frame_color: Color, rng: RandomNumberGen
 	var neon := rng.randf() < 0.5
 	Comic.merged(_sign, [{"size": Vector3(minf(w * 0.6, 6.0), 0.75, 0.15), "pos": Vector3.ZERO, "color": Comic.INK.lightened(0.1) if neon else Color(0.96, 0.92, 0.8)}])
 	var label := Label3D.new()
-	label.text = SHOPS[rng.randi_range(0, SHOPS.size() - 1)]
+	shop_name = SHOPS[rng.randi_range(0, SHOPS.size() - 1)]
+	label.text = shop_name
+	_label = label
 	label.font = Comic.font()
 	label.font_size = 72
 	label.pixel_size = 0.008
@@ -64,6 +70,33 @@ func build(width: float, height: float, frame_color: Color, rng: RandomNumberGen
 	if neon:
 		label.shaded = false
 	_sign.add_child(label)
+
+
+## Boards over the window and a sad sign, until somebody rebuilds the place.
+func set_closed(on: bool) -> void:
+	if on and _shut == null:
+		_shut = Node3D.new()
+		add_child(_shut)
+		var boards: Array = []
+		for k in 3:
+			boards.append({"size": Vector3(4.4, 0.34, 0.09), "pos": Vector3(1.6, -0.75 + k * 0.72, 0.32), "color": Color(0.66, 0.48, 0.3).darkened(k * 0.07), "rot": Vector3(0, 0, [0.09, -0.06, 0.13][k])})
+		boards.append({"size": Vector3(1.9, 0.75, 0.06), "pos": Vector3(1.6, -0.05, 0.42), "color": Color(0.95, 0.92, 0.85)})
+		Comic.merged(_shut, boards)
+		var l := Label3D.new()
+		l.text = "CLOSED"
+		l.font = Comic.font()
+		l.font_size = 72
+		l.pixel_size = 0.0065
+		l.modulate = Color(0.8, 0.12, 0.1)
+		l.outline_size = 0
+		l.position = Vector3(1.6, -0.05, 0.47)
+		_shut.add_child(l)
+		_tint = _label.modulate
+		_label.modulate = Color(0.35, 0.33, 0.38)
+	elif not on and _shut:
+		_shut.queue_free()
+		_shut = null
+		_label.modulate = _tint
 
 
 func on_floor_state(s: int) -> void:

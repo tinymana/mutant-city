@@ -35,6 +35,7 @@ var _far_mats := {}
 var plaza_index := 7
 var _tower_blocks: Array = []
 var traffic: Traffic
+var craters: Array[Crater] = []
 
 
 func generate(seed_value: int, district_style := "docks") -> void:
@@ -62,7 +63,12 @@ func generate(seed_value: int, district_style := "docks") -> void:
 	var want := rng.randi_range(sk.x, sk.y)
 	var picks: Array = range(COLS * ROWS)
 	picks.erase(plaza_index)
-	picks.shuffle()
+	# Shuffled with the district's own dice, so the same towers stand here every visit.
+	for k in range(picks.size() - 1, 0, -1):
+		var j := rng.randi_range(0, k)
+		var t: int = picks[k]
+		picks[k] = picks[j]
+		picks[j] = t
 	for k in mini(want, picks.size()):
 		_tower_blocks.append(picks[k])
 	for j in ROWS:
@@ -78,6 +84,7 @@ func generate(seed_value: int, district_style := "docks") -> void:
 		_harbor()
 	_skyline()
 	_bounds()
+	add_child(Debris.new())
 	traffic = Traffic.new()
 	traffic.name = "Traffic"
 	add_child(traffic)
