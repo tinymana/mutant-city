@@ -127,7 +127,7 @@ func _select(id: String) -> void:
 	if info.get("harbor", false):
 		lines.append("On the water")
 	_facts.text = " · ".join(lines)
-	_hot_tag.text = "⚠ RED HAND ACTIVITY REPORTED!" if id == _hot else "QUIET… FOR NOW"
+	_hot_tag.text = "⚠ VILLAIN ACTIVITY REPORTED!" if id == _hot else "QUIET… FOR NOW"
 	_hot_tag.add_theme_color_override("font_color", UIKit.RED if id == _hot else Color(0.35, 0.55, 0.35))
 	var past: Dictionary = Rpg.city.get(id, {})
 	if not past.is_empty() and int(past.get("seed", 0)) == Game.district_seed:

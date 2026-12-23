@@ -210,6 +210,7 @@ func _invoice_hit(p: Vector3, c: Object) -> void:
 	h.take_hit({"damage": float(cfg["dmg"]) * (0.2 if decoy else 0.45), "source": self})
 	if dodged or decoy:
 		return
+	Sound.at("stamp", p)
 	var owed0 := Game.owed
 	var trust0 := Game.trust
 	Game.cause_damage(INVOICE, 0.8, p, "invoice")

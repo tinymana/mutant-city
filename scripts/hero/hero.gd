@@ -29,6 +29,9 @@ var is_local := true
 ## The flight afterburner burns it too.
 var endurance := 100.0
 var max_endurance := 100.0
+## Seconds left on a force bubble, and on kid gloves (no damage to the city).
+var bubble_t := 0.0
+var gloves_t := 0.0
 const END_COST := [4.0, 14.0, 30.0]
 ## The locked target (Tab cycles; attacking with nothing locked grabs whoever is under the
 ## crosshair). Powers aim at it while it's in front of you.
@@ -216,6 +219,8 @@ func _unhandled_input(event: InputEvent) -> void:
 func _physics_process(delta: float) -> void:
 	_since_hurt += delta
 	_since_attack += delta
+	bubble_t = maxf(0.0, bubble_t - delta)
+	gloves_t = maxf(0.0, gloves_t - delta)
 	_punch = maxf(0.0, _punch - delta)
 	blink_cd = maxf(0.0, blink_cd - delta)
 	if _flash > 0.0:
@@ -452,6 +457,7 @@ func _try_vault(wall_normal: Vector3) -> void:
 
 ## Dodge roll: a quick burst with a moment where hits miss.
 func _dodge(dir: Vector3) -> void:
+	Sound.at("dash", global_position)
 	var d := dir if dir.length() > 0.1 else forward_flat()
 	var v := d.normalized() * (17.0 if is_on_floor() else 13.0)
 	velocity.x = v.x
@@ -567,6 +573,7 @@ func _land_from_flight(hard: bool) -> void:
 
 ## Dodge while flying: a barrel roll to the side, untouchable while it lasts.
 func _barrel_roll(input: Vector2) -> void:
+	Sound.at("dash", global_position)
 	var cb := camera.global_transform.basis
 	var right := cb.x
 	right.y = 0.0
@@ -664,13 +671,17 @@ func _attack_input() -> void:
 		try_power(1)
 	if Input.is_action_just_pressed("power_area"):
 		try_power(2)
+	if Input.is_action_just_pressed("pool_1"):
+		try_power(3)
+	if Input.is_action_just_pressed("pool_2"):
+		try_power(4)
 
 
 ## Fires power i if it's ready and you have the endurance for it.
 func try_power(i: int) -> bool:
-	if powers.ready_fraction(i) < 1.0:
+	if powers.ready_fraction(i) < 1.0 or powers.slots[i]["name"] == "":
 		return false
-	var cost: float = END_COST[i]
+	var cost := powers.cost(i)
 	if endurance < cost:
 		if _low_end_t > 0.8:
 			_low_end_t = 0.0
@@ -682,6 +693,7 @@ func try_power(i: int) -> bool:
 		Net.power_used(i, aim_point())
 		endurance -= cost
 		day_energy = maxf(0.0, day_energy - cost * 0.03)
+		Sound.at(powers.sound(i), hand_pos())
 		_after_attack(i)
 		return true
 	return false
@@ -697,7 +709,7 @@ static func con_of(n: Node3D) -> Dictionary:
 	var e := n as Enemy
 	if e == null:
 		return {"name": "?", "rank": "", "color": Color(1, 1, 1)}
-	var nm := "%s  LV %d" % [e.display_name if e.display_name != "" else "Red Hand " + e.kind.capitalize(), e.level]
+	var nm := "%s  LV %d" % [e.display_name if e.display_name != "" else e.kind.capitalize(), e.level]
 	# City of Heroes colors: how tough they are for YOU, at a glance.
 	var c := level_color(e.level - Game.level + {"brute": 1, "boss": 3, "nemesis": 2}.get(e.kind, 0))
 	match e.kind:
@@ -721,7 +733,7 @@ static func level_color(gap: int) -> Color:
 	return [Color(1.0, 0.9, 0.3), Color(1.0, 0.62, 0.2), Color(1.0, 0.32, 0.25), Color(0.8, 0.4, 1.0)][mini(gap - 1, 3)]
 
 
-func target_ok(n: Node3D) -> bool:
+func target_ok(n: Variant) -> bool:
 	return n != null and is_instance_valid(n) and n.is_inside_tree() and not n.get("dead") and n.global_position.distance_to(global_position) < 95.0
 
 
@@ -884,6 +896,7 @@ func _crack_street(r: float) -> void:
 
 
 func _landed() -> void:
+	Sound.at("land", global_position)
 	var hspeed := Vector2(velocity.x, velocity.z).length()
 	if _peak_fall < -24.0 and movement == "super_leap" or (Game.has_quirk("heavy") and _peak_fall < -16.0):
 		# Ground pound.
@@ -916,6 +929,9 @@ func take_hit(info: Dictionary) -> void:
 	if _iframes > 0.0:
 		Comic.sfx(get_tree(), global_position + Vector3.UP * 2.2, "DODGED!", Color(0.8, 0.95, 1.0), 80)
 		return
+	if bubble_t > 0.0:
+		Sound.at("shield", global_position, -4.0, 1.4)
+		return
 	var dmg := float(info.get("damage", 0.0))
 	if Game.has_quirk("magnetic"):
 		dmg *= 0.85
@@ -923,6 +939,7 @@ func take_hit(info: Dictionary) -> void:
 	hp -= dmg
 	day_energy = maxf(0.0, day_energy - dmg * 0.03)
 	_since_hurt = 0.0
+	endurance = maxf(0.0, endurance - float(info.get("drain", 0.0)))
 	var kb: Vector3 = info.get("knockback", Vector3.ZERO)
 	_last_kb = kb
 	velocity += kb * 0.6
@@ -931,7 +948,7 @@ func take_hit(info: Dictionary) -> void:
 	health_changed.emit(hp, max_hp)
 	if hp <= 0.0:
 		_knock_out()
-	elif kb.length() > TUMBLE_AT and not tumbling:
+	elif kb.length() > TUMBLE_AT and not tumbling and not info.get("hook", false):
 		_tumble(kb)
 
 

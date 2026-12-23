@@ -35,6 +35,8 @@ var threat := 15.0
 var boss: Enemy
 var titan: Titan
 var nemesis: Nemesis
+## The villain group behind the current event.
+var gang := "red_hand"
 ## Other events since the last nemesis visit (they never come twice in a row).
 var _since_nemesis := 2
 var _queue: Array[String] = []
@@ -141,7 +143,15 @@ func begin_event(kind: String) -> void:
 		start_titan()
 		event_started.emit("titan")
 		return
-	var e: Array = EVENTS[kind]
+	var e: Array = EVENTS[kind].duplicate()
+	gang = Gangs.pick(district.style_id) if district.style_id != "" else "red_hand"
+	var g := Gangs.get_gang(gang)
+	if kind == "raid":
+		e[0] = g["raid"]
+		e[1] = "%s are hitting a block" % g["name"]
+	elif kind == "boss":
+		e[0] = String(g["units"]["boss"]).to_upper()
+		e[1] = "%s's boss is in town" % g["name"]
 	event_kind = kind
 	stage = kind if kind in ["boss", "nemesis"] else "event"
 	_since_nemesis = 0 if kind == "nemesis" else _since_nemesis + 1
@@ -169,13 +179,13 @@ func begin_event(kind: String) -> void:
 		district.civilians.append(_victim)
 		caption.emit("Radio: a mugging in progress! Follow the red beam!")
 	elif kind == "raid":
-		caption.emit("Radio: Red Hand gang hitting a block! Get over there!")
+		caption.emit("Radio: %s hitting a block! %s" % [g["name"], g["trick"]])
 	elif kind == "boss":
 		boss = _spawn("boss", _hot_spot)
 		boss.phase_changed.connect(func(_p: int) -> void:
-			caption.emit("Big Mo is furious! Watch for flying cars!")
-			stage_changed.emit("boss", "BIG MO", "Phase 2: enraged"))
-		caption.emit("It's Big Mo! Dodge the charge, then hit hard!")
+			caption.emit("%s is furious! Watch for flying debris!" % g["units"]["boss"])
+			stage_changed.emit("boss", e[0], "Phase 2: enraged"))
+		caption.emit("It's %s! Dodge the charge, then hit hard!" % g["units"]["boss"])
 		boss_spawned.emit(boss)
 	elif kind == "nemesis":
 		_nemesis_arrives()
@@ -197,13 +207,14 @@ func _trickle(delta: float) -> void:
 
 func _spawn(kind: String, around: Vector3) -> Enemy:
 	var e := Enemy.new()
+	e.gang = gang
 	e.setup(kind, hero, district)
 	get_parent().add_child(e)
 	var off := Vector3(randf_range(-6, 6), 0, randf_range(-6, 6))
 	e.global_position = around + off + Vector3.UP * 0.5
 	e.died.connect(_on_enemy_died)
 	_alive.append(e)
-	Comic.burst(get_tree(), e.global_position + Vector3.UP, Color(0.85, 0.2, 0.2), 10, 3.0, 0.4)
+	Comic.burst(get_tree(), e.global_position + Vector3.UP, Gangs.get_gang(gang)["color"], 10, 3.0, 0.4)
 	return e
 
 
@@ -358,8 +369,10 @@ func spawn_crew() -> void:
 	for ally in get_tree().get_nodes_in_group("teammates"):
 		kinds.append("gunner" if randf() < 0.35 else "thug")
 	var crew: Array = []
+	var who := Gangs.pick(district.style_id)
 	for i in kinds.size():
 		var e := Enemy.new()
+		e.gang = who
 		e.setup(kinds[i], hero, district)
 		e.loiter = true
 		e.aggro = false
@@ -571,7 +584,7 @@ func _clear_helpers() -> void:
 func boss_summon(at: Vector3) -> void:
 	if stage != "boss":
 		return
-	caption.emit("Big Mo called for backup!")
+	caption.emit("%s called for backup!" % Gangs.get_gang(gang)["units"]["boss"])
 	for i in 3:
 		_spawn("thug", at + Vector3(randf_range(-10, 10), 0, randf_range(-10, 10)))
 
@@ -582,8 +595,8 @@ func _boss_down() -> void:
 	threat = 10.0
 	_remove_beacon()
 	var bonus := Game.add_xp(100)
-	caption.emit("Big Mo is down! +%d XP" % bonus)
-	stage_changed.emit("cleanup", "BIG MO IS DOWN!", "%s is safe… for now" % district.district_name)
+	caption.emit("%s is down! +%d XP" % [Gangs.get_gang(gang)["units"]["boss"], bonus])
+	stage_changed.emit("cleanup", "%s IS DOWN!" % String(Gangs.get_gang(gang)["units"]["boss"]).to_upper(), "%s is safe… for now" % district.district_name)
 	for e in _alive.duplicate():
 		if is_instance_valid(e):
 			e.take_hit({"damage": 9999.0})

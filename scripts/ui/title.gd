@@ -78,7 +78,7 @@ func _ready() -> void:
 	prow.add_theme_constant_override("separation", 8)
 	tv.add_child(prow)
 	for id in Game.POWER_SETS:
-		var b := UIKit.button(Game.POWER_SETS[id]["name"], Game.POWER_SETS[id]["suit"].lightened(0.35), 22)
+		var b := UIKit.button(Game.POWER_SETS[id]["name"], Game.POWER_SETS[id]["suit"].lightened(0.35), 17)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.pressed.connect(func() -> void:
 			Game.set_primary(id)

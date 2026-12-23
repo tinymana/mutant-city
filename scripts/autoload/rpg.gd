@@ -32,8 +32,8 @@ const PICKUP_MAX := 5
 
 ## Badges: [counter, how many]. Each one is also a title you can wear.
 const BADGES := [
-	{"id": "b_first", "name": "Rookie of the Day", "text": "Knock out 25 Red Hand", "key": "ko", "need": 25},
-	{"id": "b_ko", "name": "Crime Stopper", "text": "Knock out 300 Red Hand", "key": "ko", "need": 300},
+	{"id": "b_first", "name": "Rookie of the Day", "text": "Knock out 25 villains", "key": "ko", "need": 25},
+	{"id": "b_ko", "name": "Crime Stopper", "text": "Knock out 300 villains", "key": "ko", "need": 300},
 	{"id": "b_clean", "name": "Light-Footed", "text": "50 K.O.s without breaking anything", "key": "clean_ko", "need": 50},
 	{"id": "b_broke1", "name": "Bull in a China Shop", "text": "Cause $1M in damage", "key": "broke", "need": 1000000},
 	{"id": "b_broke2", "name": "Natural Disaster", "text": "Cause $50M in damage", "key": "broke", "need": 50000000},
@@ -110,10 +110,10 @@ const CONTACTS := {
 
 ## Repeatable jobs any contact can hand out. event/filter say what counts (see notify()).
 const TEMPLATES := [
-	{"title": "Sweep the Streets", "event": "ko", "filter": "", "count": 10, "text": "Knock out %d Red Hand anywhere in the city."},
+	{"title": "Sweep the Streets", "event": "ko", "filter": "", "count": 10, "text": "Knock out %d villains anywhere in the city."},
 	{"title": "Gun Control", "event": "ko", "filter": "gunner", "count": 4, "text": "Take %d gunners off the street."},
 	{"title": "Bigger They Are", "event": "ko", "filter": "brute", "count": 2, "text": "Bring down %d brutes. Bring friends."},
-	{"title": "Break Up the Party", "event": "crew", "filter": "", "count": 2, "text": "Clear out %d whole Red Hand crews."},
+	{"title": "Break Up the Party", "event": "crew", "filter": "", "count": 2, "text": "Clear out %d whole street crews."},
 	{"title": "Good Neighbor", "event": "job", "filter": "", "count": 6, "text": "Finish %d city jobs of any kind."},
 	{"title": "Bob the Rebuilder", "event": "job", "filter": "rebuild", "count": 5, "text": "Rebuild %d floors. Somebody has to."},
 	{"title": "Hearts and Minds", "event": "job", "filter": "serve,help,rescue", "count": 3, "text": "Serve, help or rescue residents %d times."},
@@ -147,6 +147,8 @@ const STORY := [
 var file := "user://character.json"
 var role := ""
 var debt := 0
+## The two extra powers you've learned (see pool_powers.gd).
+var pool: Array = ["", ""]
 var pickups := {}
 var badges: Array = []
 var title := ""
@@ -221,7 +223,7 @@ func save_character(force := false) -> void:
 		"version": 1, "level": Game.level, "xp": Game.xp, "build": b, "city": Game.district_seed,
 		"clout": clout, "gear": gear, "bag": bag, "powers": powers, "missions": missions,
 		"story_done": story_done, "standing": standing, "missions_finished": missions_finished, "next_id": _next_id,
-		"role": role, "debt": debt, "pickups": pickups, "badges": badges, "title": title, "tallies": tallies,
+		"role": role, "debt": debt, "pool": pool, "pickups": pickups, "badges": badges, "title": title, "tallies": tallies,
 		"nemeses": nemeses, "jail": jail, "memos": memos, "blocks": city,
 	}
 	# Write beside the save and swap it in, so a crash mid-write can't eat your character.
@@ -237,6 +239,7 @@ func save_character(force := false) -> void:
 func reset() -> void:
 	role = ""
 	debt = 0
+	pool = ["", ""]
 	pickups = {}
 	badges = []
 	title = ""
@@ -287,6 +290,10 @@ func load_character() -> void:
 	if not Roles.LIST.has(role):
 		role = ""
 	debt = maxi(0, int(d.get("debt", 0)))
+	pool = ["", ""]
+	var pl: Array = d.get("pool", [])
+	for i in mini(2, pl.size()):
+		pool[i] = str(pl[i]) if PoolPowers.LIST.has(str(pl[i])) else ""
 	pickups = d.get("pickups", {})
 	badges = d.get("badges", [])
 	title = str(d.get("title", ""))
@@ -478,7 +485,24 @@ static func rank_needed(rank: int) -> float:
 	return 8.0 + (rank - 1) * 10.0
 
 
+## Learn an extra power in slot 0 (X) or 1 (Z). Free to swap whenever you like.
+func set_pool(i: int, id: String) -> bool:
+	if Game.level < PoolPowers.slot_level(i) or not PoolPowers.LIST.has(id):
+		return false
+	if pool[1 - i] == id:
+		pool[1 - i] = pool[i]
+	pool[i] = id
+	_dirty = true
+	var h := get_tree().get_first_node_in_group("heroes") as Hero
+	if h and h.powers:
+		h.powers.learn(pool)
+	changed.emit()
+	return true
+
+
 func train_power(set_id: String, slot: int, amount: float) -> void:
+	if slot > 2:
+		return
 	var p := power_state(set_id, slot)
 	if int(p["rank"]) >= MAX_RANK:
 		return
@@ -574,7 +598,7 @@ func next_nemesis() -> Dictionary:
 ## Beaten: they learn from it and come back different. The third time, it's jail.
 func nemesis_beaten(n: Dictionary, slot: int) -> bool:
 	n["beaten"] = int(n["beaten"]) + 1
-	n["learned"] = slot
+	n["learned"] = slot if slot < 3 else -1
 	n["learned_set"] = Game.build["primary"] if slot >= 0 else ""
 	memos += 1
 	tally("nemesis")
@@ -849,6 +873,7 @@ func finish_mission(m: Dictionary) -> void:
 	if m["story"] and not story_done.has(m["id"]):
 		story_done.append(m["id"])
 	add_clout(int(m["clout"]))
+	Sound.play("cashout")
 	if String(m["rarity"]) != "":
 		give_item(make_item(Game.level + 1, m["rarity"]))
 	feed.emit("Mission complete: %s  (+%d XP, +%d Clout)" % [m["title"], int(m["xp"]), int(m["clout"])], Color(0.45, 1.0, 0.55))

@@ -11,7 +11,7 @@ const PORT := 24642
 const BEACON_PORT := 24643
 const MAX_PLAYERS := 8
 ## Players must run the same version.
-const VERSION := 1
+const VERSION := 2
 
 var active := false
 var hosting := false
@@ -310,7 +310,7 @@ func _loaded() -> void:
 	for k in enemies:
 		var e: Enemy = enemies[k]
 		if is_instance_valid(e) and not e.dead:
-			_foe_new.rpc_id(id, k, e.kind, e.level, e.look_seed, e.global_position, e.display_name, e.hp / e.max_hp, e.max_hp)
+			_foe_new.rpc_id(id, k, e.kind, e.level, e.look_seed, e.global_position, e.display_name, e.hp / e.max_hp, e.max_hp, e.gang)
 
 
 @rpc("authority", "reliable")
@@ -419,25 +419,28 @@ func _hero_state(pos: Vector3, vel: Vector3, yaw: float, pitch: float, flags: in
 ## You fired a power: friends see it too (the damage is counted on your machine).
 func power_used(slot: int, aim: Vector3) -> void:
 	if active and not multiplayer.get_peers().is_empty():
-		_power.rpc(slot, aim)
+		_power.rpc(slot, aim, str(main.hero.powers.slots[slot].get("id", "")))
 
 
 @rpc("any_peer", "reliable")
-func _power(slot: int, aim: Vector3) -> void:
+func _power(slot: int, aim: Vector3, extra: String) -> void:
 	var r := remote(multiplayer.get_remote_sender_id())
 	if r:
-		r.show_power(clampi(slot, 0, 2), aim)
+		slot = clampi(slot, 0, 4)
+		if slot >= 3:
+			r.powers.learn([extra if slot == 3 else "", extra if slot == 4 else ""])
+		r.show_power(slot, aim)
 
 
 ## A villain (on the host) hit a friend's hero: their machine takes the hit.
 func hurt_remote(peer: int, info: Dictionary) -> void:
-	_hurt.rpc_id(peer, float(info.get("damage", 0.0)), info.get("knockback", Vector3.ZERO))
+	_hurt.rpc_id(peer, float(info.get("damage", 0.0)), info.get("knockback", Vector3.ZERO), float(info.get("drain", 0.0)), bool(info.get("hook", false)))
 
 
 @rpc("authority", "reliable")
-func _hurt(damage: float, knock: Vector3) -> void:
+func _hurt(damage: float, knock: Vector3, drain: float, hook: bool) -> void:
 	if main and is_instance_valid(main.hero):
-		main.hero.take_hit({"damage": damage, "knockback": knock})
+		main.hero.take_hit({"damage": damage, "knockback": knock, "drain": drain, "hook": hook})
 
 
 # --- Villains (the host is in charge) -------------------------------------------------
@@ -455,17 +458,18 @@ func register(e: Node) -> void:
 
 func _announce(en: Enemy) -> void:
 	if is_instance_valid(en) and en.is_inside_tree() and not multiplayer.get_peers().is_empty():
-		_foe_new.rpc(en.net_id, en.kind, en.level, en.look_seed, en.global_position, en.display_name, 1.0, en.max_hp)
+		_foe_new.rpc(en.net_id, en.kind, en.level, en.look_seed, en.global_position, en.display_name, 1.0, en.max_hp, en.gang)
 
 
 @rpc("authority", "reliable")
-func _foe_new(id: int, kind: String, level: int, look: int, pos: Vector3, nm: String, frac: float, hp_max: float) -> void:
+func _foe_new(id: int, kind: String, level: int, look: int, pos: Vector3, nm: String, frac: float, hp_max: float, gang: String) -> void:
 	if main == null or not is_instance_valid(main) or enemies.has(id) or not Enemy.KINDS.has(kind):
 		return
 	var e := Enemy.new()
 	e.puppet = true
 	e.net_id = id
 	e.look_seed = look
+	e.gang = gang
 	e.setup(kind, main.hero, main.district, 1.0, level)
 	e.max_hp = hp_max
 	e.hp = hp_max * frac
@@ -490,7 +494,7 @@ func _send_foes() -> void:
 		var en := e as Enemy
 		if en.dead:
 			continue
-		var f := (1 if en.tumbling else 0) | (2 if en._freeze_t > 0.0 else 0) | (4 if en._stun_t > 0.0 else 0) | (8 if en.aggro else 0) | (16 if en.held else 0)
+		var f := (1 if en.tumbling else 0) | (2 if en._freeze_t > 0.0 else 0) | (4 if en._stun_t > 0.0 else 0) | (8 if en.aggro else 0) | (16 if en.held else 0) | (32 if en._under else 0)
 		out.append_array([id, en.global_position.x, en.global_position.y, en.global_position.z, en._model.rotation.y if en._model else 0.0, en.hp / en.max_hp, f])
 		if out.size() > 230:
 			_foes.rpc(out)
@@ -518,7 +522,7 @@ func _foe_gone(id: int) -> void:
 ## Your hit landed on a villain the host is running.
 func hit_foe(e: Enemy, info: Dictionary) -> void:
 	var small := {}
-	for k in ["damage", "knockback", "burn", "slow", "freeze", "stun", "held", "point", "crit"]:
+	for k in ["damage", "knockback", "burn", "slow", "freeze", "stun", "held", "point", "crit", "pierce"]:
 		if info.has(k):
 			small[k] = info[k]
 	_hit_foe.rpc_id(1, e.net_id, small)

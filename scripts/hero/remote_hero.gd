@@ -105,6 +105,7 @@ func show_power(slot: int, at: Vector3) -> void:
 	powers.slots[slot]["timer"] = 0.0
 	_since_attack = 0.0
 	powers.use(slot)
+	Sound.at(powers.sound(slot), hand_pos())
 	_after_attack(slot)
 
 

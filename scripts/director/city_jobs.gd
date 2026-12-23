@@ -313,7 +313,7 @@ func _verb(type: String) -> String:
 	var p: String = Game.build["primary"]
 	match type:
 		"rebuild":
-			return {"kinetic": "LIFT BEAMS", "gravity": "FLOAT BEAMS", "fire": "WELD FLOORS", "hydro": "REBUILD"}[p]
+			return {"kinetic": "LIFT BEAMS", "gravity": "FLOAT BEAMS", "fire": "WELD FLOORS", "storm": "WELD FLOORS"}.get(p, "REBUILD")
 		"clear":
 			return "DOUSE & CLEAR" if p == "hydro" else "CLEAR WRECK"
 		"rescue":

@@ -160,8 +160,8 @@ func bind(m: Node) -> void:
 	Game.leveled_up.connect(_on_level_up)
 	_on_health(hero.hp, hero.max_hp)
 	_on_xp(Game.xp, Game.level, Game.xp_needed())
-	for i in hero.powers.slots.size():
-		_slots[i]["name"].text = hero.powers.slots[i]["name"]
+	_name_slots()
+	Rpg.changed.connect(_name_slots)
 	_slots[3]["name"].text = Game.MOVEMENTS[Game.build["movement"]]["name"] if Game.build["movement"] != "none" else "Earn at LV %d" % Game.TRAVEL_LEVEL
 	_name_line()
 
@@ -199,6 +199,8 @@ func _process(delta: float) -> void:
 			mf = 1.0
 			_slots[3]["key"].text = "F · FLYING" if hero.flying else "F"
 		_set_cooldown(_slots[3], mf)
+		for i in 2:
+			_set_cooldown(_slots[4 + i], hero.powers.ready_fraction(3 + i) if hero.powers.slots[3 + i]["name"] != "" else 0.0)
 	if _boss and is_instance_valid(_boss) and not _boss.dead:
 		_event_bar.value = _boss.hp / _boss.max_hp
 	for i in _pickups.size():
@@ -630,6 +632,14 @@ func _build_health(root: Control) -> void:
 	v.add_child(_trust_label)
 
 
+func _name_slots() -> void:
+	for i in 3:
+		_slots[i]["name"].text = hero.powers.slots[i]["name"]
+	for i in 2:
+		var nm: String = hero.powers.slots[3 + i]["name"]
+		_slots[4 + i]["name"].text = nm if nm != "" else ("Pick one: I" if Game.level >= PoolPowers.slot_level(i) else "At level %d" % PoolPowers.slot_level(i))
+
+
 func _build_slots(root: Control) -> void:
 	var row := HBoxContainer.new()
 	row.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
@@ -639,14 +649,14 @@ func _build_slots(root: Control) -> void:
 	row.add_theme_constant_override("separation", 14)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(row)
-	var keys := ["LMB", "RMB", "Q", "F"]
-	for i in 4:
+	var keys := ["LMB", "RMB", "Q", "F", "X", "Z"]
+	for i in 6:
 		var p := PanelContainer.new()
-		p.add_theme_stylebox_override("panel", UIKit.panel_style(UIKit.PAPER if i < 3 else Color(0.85, 0.92, 1.0)))
-		p.custom_minimum_size = Vector2(150, 92)
+		p.add_theme_stylebox_override("panel", UIKit.panel_style(UIKit.PAPER if i < 3 else (Color(0.85, 0.92, 1.0) if i == 3 else Color(0.93, 0.87, 1.0))))
+		p.custom_minimum_size = Vector2(138, 92)
 		row.add_child(p)
 		var holder := Control.new()
-		holder.custom_minimum_size = Vector2(122, 76)
+		holder.custom_minimum_size = Vector2(110, 76)
 		p.add_child(holder)
 		var shade := ColorRect.new()
 		shade.color = Color(0.11, 0.07, 0.21, 0.55)
@@ -655,12 +665,14 @@ func _build_slots(root: Control) -> void:
 		var key := UIKit.label(keys[i], 20, UIKit.RED)
 		key.position = Vector2(0, -2)
 		holder.add_child(key)
-		var nm := UIKit.label("", 26, UIKit.INK)
+		var nm := UIKit.label("", 23, UIKit.INK)
 		nm.position = Vector2(0, 26)
 		nm.autowrap_mode = TextServer.AUTOWRAP_WORD
-		nm.custom_minimum_size = Vector2(124, 0)
+		nm.custom_minimum_size = Vector2(112, 0)
 		holder.add_child(nm)
 		_slots.append({"panel": p, "holder": holder, "shade": shade, "key": key, "name": nm})
+	# On screen the travel power goes last.
+	row.move_child(_slots[3]["panel"], 5)
 
 
 func _set_cooldown(slot: Dictionary, ready: float) -> void:
@@ -748,7 +760,7 @@ func _build_pause(root: Control) -> Control:
 		"Powers cost endurance (blue bar) · Flying: Shift afterburner, Ctrl barrel roll\n" +
 		"Careful! What YOU break costs trust until you fix it (rebuild, clear, help up)\n" +
 		"F movement power · E talk or work (hold) · R radio (find trouble)\n" +
-		"1-4 pick-me-ups · I hero sheet: role, gear, missions · G team up\n" +
+		"X, Z extra powers · 1-4 pick-me-ups · I hero sheet: role, gear, missions · G team up\n" +
 		"Esc pause · Controller supported", 20, UIKit.INK, false)
 	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(help)
@@ -759,6 +771,13 @@ func _build_pause(root: Control) -> Control:
 	_gfx.pressed.connect(func() -> void: Gfx.set_level((Gfx.level + 1) % 3))
 	Gfx.changed.connect(_gfx_changed)
 	v.add_child(_gfx)
+	for kind in ["sfx", "music"]:
+		var nm: String = {"sfx": "SOUND", "music": "MUSIC"}[kind]
+		var vb := UIKit.button("%s: %s" % [nm, Sound.label(kind)], Color(0.6, 0.88, 1.0))
+		vb.pressed.connect(func() -> void:
+			Sound.cycle(kind)
+			vb.text = "%s: %s" % [nm, Sound.label(kind)])
+		v.add_child(vb)
 	var end := UIKit.button("GO HOME (END DAY)", UIKit.GOLD)
 	end.pressed.connect(func() -> void:
 		toggle_pause()
@@ -793,6 +812,7 @@ func _gfx_changed(l: int) -> void:
 
 
 func toggle_pause() -> void:
+	Sound.play("open")
 	var p := not _frozen()
 	_freeze(p)
 	_pause.visible = p
@@ -816,13 +836,17 @@ func _set_event(title: String, sub: String) -> void:
 
 func _on_stage(stage: String, title: String, sub: String) -> void:
 	_set_event(title, sub)
+	if stage in ["event", "boss", "nemesis", "titan"]:
+		Sound.play("alert")
+	elif stage == "cleanup":
+		Sound.play("lose" if title in ["THEY GOT AWAY", "TOO LATE"] else "win")
 	match stage:
 		"event":
 			_event_bar.value = 0.0
 			_event_bar.add_theme_stylebox_override("fill", _fill_style(UIKit.RED))
 			_pop(title)
 		"boss":
-			_pop("BIG MO!")
+			_pop(title + "!")
 		"nemesis":
 			_pop(title + "!")
 		"titan":
@@ -941,7 +965,7 @@ func _update_jobs() -> void:
 		lines.append("⚠ %s  %s" % [_event_title.text, _direction(ev)])
 	var crew := d.nearest_crew()
 	if crew != Vector3.ZERO and ev == Vector3.ZERO:
-		lines.append("⚔ RED HAND CREW  %s" % _direction(crew))
+		lines.append("⚔ STREET CREW  %s" % _direction(crew))
 	var dr: SiteDoor = main.life.door
 	if dr and is_instance_valid(dr):
 		lines.append("★ INDOOR JOB  %s" % _direction(dr.global_position))
@@ -1025,7 +1049,7 @@ func show_debrief() -> void:
 	v.add_child(title)
 	var s := Game.stats
 	var lines := [
-		["Red Hand K.O.s", str(s.get("kos", 0))],
+		["Villain K.O.s", str(s.get("kos", 0))],
 		["Damage dealt", str(s.get("damage", 0))],
 		["Damage YOU caused", Game.money(int(s.get("collateral", 0)))],
 		["Your damage fixed", Game.money(int(s.get("repaired", 0)))],

@@ -50,7 +50,7 @@ static func report(stats: Dictionary, trust: float, owed: int, district: String,
 		headline = {"good": "QUIET DAY IN %s, AND THAT'S A GOOD THING" % place, "neutral": "QUIET DAY IN %s" % place, "bad": "WHERE WAS OUR HERO?"}[tone]
 	var stories: Array[String] = []
 	if kos > 0:
-		stories.append("Red Hand crews broken up across %s: %d thugs knocked out." % [district, kos])
+		stories.append("Street crews broken up across %s: %d villains knocked out." % [district, kos])
 	if lost > 0:
 		stories.append("%d call%s for help went unanswered." % [lost, "" if lost == 1 else "s"])
 	if saved + fires > 0:
@@ -73,7 +73,7 @@ static func report(stats: Dictionary, trust: float, owed: int, district: String,
 	stories.append("Gazette poll: %d%% of residents trust their hero." % int(round(trust)))
 	var signoff: String = {"good": "Sleep easy, Mutant City.", "neutral": "We'll be watching.", "bad": "The mayor's office has questions."}[tone]
 	var lines := [
-		["Red Hand K.O.s", str(kos)],
+		["Villain K.O.s", str(kos)],
 		["Events won / missed", "%d / %d" % [won, lost]],
 		["City jobs done", str(jobs_done)],
 		["Residents helped", str(saved)],

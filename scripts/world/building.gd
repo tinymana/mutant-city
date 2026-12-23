@@ -463,6 +463,10 @@ func damage_floor(i: int, dmg: float, point: Vector3, by_hero := false, source: 
 	f.apply_hp(f.hp - dmg)
 	var src: Object = source if is_instance_valid(source) else null
 	var blocks := f.crumble_to_hp(point, src)
+	if blocks > 0:
+		Sound.at("crumble", point)
+		if not by_hero or randf() < 0.5:
+			Sound.at("glass", point)
 	if blocks >= 4:
 		Comic.burst(get_tree(), point, Color(0.66, 0.63, 0.66), mini(8 + blocks, 19), 5.0, 0.5, 0.7)
 		if randf() < 0.35:
@@ -506,6 +510,7 @@ func collapse_from(i: int, point: Vector3, by_hero := false) -> void:
 				Game.cause_damage(150000, 2.0 if n < 7 else 0.0, point, "floor", fk)
 				n += 1
 	floors_lost.emit(lost)
+	Sound.at("collapse", floors[mini(i, floors.size() - 1)].global_position)
 	_bury(by_hero)
 	for r in roof_props:
 		if is_instance_valid(r) and not r.broken and randf() < 0.6:

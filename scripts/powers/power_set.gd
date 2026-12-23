@@ -25,6 +25,10 @@ static func create(id: String, owner_hero: Hero) -> PowerSet:
 			p = KineticPowers.new()
 		"gravity":
 			p = GravityPowers.new()
+		"storm":
+			p = StormPowers.new()
+		"sonic":
+			p = SonicPowers.new()
 		_:
 			p = HydroPowers.new()
 	p.hero = owner_hero
@@ -32,7 +36,32 @@ static func create(id: String, owner_hero: Hero) -> PowerSet:
 	p.color = Game.POWER_SETS[id]["glow"]
 	p.name = "Powers"
 	p._setup()
+	p.slots.append({"name": "", "cooldown": 1.0})
+	p.slots.append({"name": "", "cooldown": 1.0})
+	if owner_hero.is_local:
+		p.learn(Rpg.pool)
 	return p
+
+
+## Puts the extra powers in slots 4 and 5.
+func learn(ids: Array) -> void:
+	for i in 2:
+		var id := str(ids[i]) if i < ids.size() else ""
+		var ok := PoolPowers.LIST.has(id)
+		if slots[3 + i].get("id", "") == id:
+			continue
+		slots[3 + i] = {"id": id if ok else "", "name": PoolPowers.LIST[id]["name"] if ok else "", "cooldown": PoolPowers.LIST[id]["cooldown"] if ok else 1.0, "timer": 0.0}
+
+
+func cost(i: int) -> float:
+	if i < 3:
+		return Hero.END_COST[i]
+	return float(PoolPowers.LIST[slots[i]["id"]]["cost"]) if slots[i].get("id", "") != "" else 0.0
+
+
+## That didn't work: ready again right away.
+func refund() -> void:
+	slots[using]["timer"] = 0.6
 
 
 ## Override: fill `slots` with {name, cooldown} and set hit_words.
@@ -52,6 +81,8 @@ func ready_fraction(i: int) -> float:
 
 
 func _cooldown(i: int) -> float:
+	if i >= 3:
+		return float(slots[i]["cooldown"]) * hero.cooldown_mult
 	var cd := float(slots[i]["cooldown"]) * hero.cooldown_mult * Rpg.rank_cooldown(set_id, i)
 	if i == 2:
 		cd *= hero.area_cooldown_mult
@@ -63,8 +94,13 @@ func use(i: int) -> bool:
 		return false
 	if float(slots[i].get("timer", 0.0)) > 0.0:
 		return false
+	if i >= 3 and slots[i].get("id", "") == "":
+		return false
 	slots[i]["timer"] = _cooldown(i)
 	using = i
+	if i >= 3:
+		PoolPowers.fire(self, slots[i]["id"])
+		return true
 	var perk := Rpg.power_rank(set_id, i) >= Rpg.PERK_RANK
 	if perk and i > 0 and Game.rng.randf() < 0.25:
 		slots[i]["timer"] = 0.4
@@ -85,6 +121,13 @@ func use(i: int) -> bool:
 	return true
 
 
+## What each attack sounds like.
+func sound(i: int) -> String:
+	if i >= 3:
+		return str(PoolPowers.LIST[slots[i]["id"]]["sound"]) if slots[i].get("id", "") != "" else ""
+	return {"fire": ["fire_shot", "fire_cone", "boom1"], "kinetic": ["kinetic", "leap", "land_big"], "gravity": ["gravity", "gravity", "sonicboom"], "hydro": ["ice_shot", "water", "ice_break"], "storm": ["zap", "thunder", "thunder"], "sonic": ["sonic", "sonic", "gravity"]}.get(set_id, ["swing", "swing", "swing"])[mini(i, 2)]
+
+
 func _basic() -> void:
 	pass
 
@@ -99,7 +142,7 @@ func _area() -> void:
 
 ## Damage after level, quirks and origin. Unstable heroes sometimes surge.
 func dmg(base: float) -> float:
-	var d := base * hero.damage_mult() * Rpg.rank_damage(set_id, using)
+	var d := base * hero.damage_mult() * (Rpg.rank_damage(set_id, using) if using < 3 else 1.0 + Game.level * 0.015)
 	if Game.rng.randf() < 0.03 + Rpg.stat("crit") / 100.0 + Roles.trait_of("crit", 0.0):
 		d *= 2.0
 		_crit = true
@@ -114,7 +157,7 @@ func info(base_damage: float, extra := {}) -> Dictionary:
 	var i := {"damage": dmg(base_damage), "source": hero, "kind": set_id, "words": hit_words, "color": color, "slot": using}
 	i["crit"] = _crit
 	i.merge(extra, true)
-	i["building"] = float(i.get("building", 1.0)) * Roles.trait_of("walls")
+	i["building"] = float(i.get("building", 1.0)) * Roles.trait_of("walls") * (0.0 if hero.gloves_t > 0.0 else 1.0)
 	if Game.rng.randf() < Roles.trait_of("hold", 0.0):
 		i["stun"] = maxf(float(i.get("stun", 0.0)), 2.5)
 		i["held"] = true
@@ -178,3 +221,50 @@ func spray(from: Vector3, dir: Vector3, length: float, fx_color: Color, amount :
 	p.direction = dir.normalized()
 	p.emitting = true
 	hero.get_tree().create_timer(1.0).timeout.connect(p.queue_free)
+
+
+## A jagged bolt between two points.
+func bolt(a: Vector3, b: Vector3, thick := 0.1) -> void:
+	var n := clampi(int(a.distance_to(b) / 2.2), 2, 16)
+	var root := Node3D.new()
+	hero.get_tree().current_scene.add_child(root)
+	var last := a
+	for i in range(1, n + 1):
+		var p := a.lerp(b, float(i) / n)
+		if i < n:
+			p += Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * 0.55
+		var len := last.distance_to(p)
+		if len > 0.05:
+			var mi := MeshInstance3D.new()
+			var bm := BoxMesh.new()
+			bm.size = Vector3(thick, thick, len)
+			mi.mesh = bm
+			mi.material_override = Comic.glow_material(color.lightened(0.35))
+			root.add_child(mi)
+			mi.global_position = (last + p) * 0.5
+			var d := (p - last).normalized()
+			mi.look_at(p, Vector3.UP if absf(d.y) < 0.95 else Vector3.RIGHT)
+		last = p
+	Comic.flash(hero.get_tree(), b, color, 1.6, 6.0, 0.12)
+	Comic.burst(hero.get_tree(), b, color, 8, 5.0, 0.16, 0.25)
+	hero.get_tree().create_timer(0.11).timeout.connect(root.queue_free)
+
+
+## The closest villain to a point.
+func nearest_to(p: Vector3, reach: float, not_this: Object, done := []) -> Node3D:
+	var best: Node3D = null
+	for e in hero.get_tree().get_nodes_in_group("enemies"):
+		var n := e as Node3D
+		if n == null or n == not_this or done.has(n) or n.get("dead"):
+			continue
+		var d := n.global_position.distance_to(p)
+		if d < reach:
+			reach = d
+			best = n
+	return best
+
+
+func aim_spot(max_range: float) -> Vector3:
+	var p := hero.aim_point()
+	var flat := p - hero.global_position
+	return hero.global_position + flat.normalized() * max_range if flat.length() > max_range else p

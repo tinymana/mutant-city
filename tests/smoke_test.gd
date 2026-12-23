@@ -9,7 +9,7 @@ var _failed := 0
 
 
 func _ready() -> void:
-	get_tree().create_timer(300.0, true, false, true).timeout.connect(func() -> void:
+	get_tree().create_timer(420.0, true, false, true).timeout.connect(func() -> void:
 		printerr("FAIL: smoke test timed out")
 		get_tree().quit(99))
 	_run.call_deferred()
@@ -809,6 +809,127 @@ func _run() -> void:
 	await _frames(3)
 	game.owed = 0
 	game.trust = 100.0
+
+	# Every sound the game asks for exists, and the comic words make noise.
+	for w in Sound.WORDS:
+		check(w == "gulp" or Sound._stream(w) != null or Sound._stream(w + "1") != null, "sound: %s" % w)
+	for sng in ["patrol", "fight", "nemesis", "titan", "indoor"]:
+		check(Sound._stream(sng, "music") != null, "song: %s" % sng)
+	var heard := Sound.played
+	Sound._last.clear()
+	Comic.sfx(get_tree(), hero.global_position, "KRUNCH!")
+	check(Sound.played == heard + 1 and Sound.last_name == "crumble", "KRUNCH! crumbles out loud")
+	check(Sound._choose() == "patrol", "patrol music on patrol")
+
+	# Villain groups: each looks and fights its own way.
+	for e in get_tree().get_nodes_in_group("enemies"):
+		e.queue_free()
+	await _frames(3)
+	hero.downed = false
+	hero.max_hp = 999999.0
+	hero.hp = 999999.0
+	var arena := district.intersections[12]
+	hero.global_position = arena + Vector3(0, 0.3, 0)
+	hero.velocity = Vector3.ZERO
+	for g in Gangs.LIST:
+		var trio: Array[Enemy] = []
+		for k in ["thug", "gunner", "brute"]:
+			var e := Enemy.new()
+			e.gang = g
+			e.setup(k, hero, district)
+			main.add_child(e)
+			e.global_position = arena + Vector3(12.0 + trio.size() * 2.0, 0.4, 0)
+			trio.append(e)
+		await _frames(20)
+		check(trio[0].display_name == Gangs.LIST[g]["units"]["thug"] and trio[0].avatar != null, "%s turn up" % Gangs.LIST[g]["name"])
+		match g:
+			"moles":
+				trio[0]._burrow()
+				await _frames(110)
+				check(not trio[0]._under and trio[0].global_position.distance_to(hero.global_position) < 7.0, "a digger pops up beside you (%.1f m)" % trio[0].global_position.distance_to(hero.global_position))
+			"static":
+				hero.endurance = 100.0
+				trio[1]._shot_lands(hero, Vector3.RIGHT)
+				check(hero.endurance < 90.0, "Static shots drain endurance")
+				var near_hp: float = trio[1].hp
+				trio[1].global_position = trio[0].global_position + Vector3(1.2, 0, 0)
+				trio[0].take_hit({"damage": 9999.0, "source": hero, "slot": 0})
+				await _frames(100)
+				check(not is_instance_valid(trio[1]) or trio[1].hp < near_hp, "a Static villain blows up when it falls")
+			"encore":
+				trio[2].hp = trio[2].max_hp * 0.4
+				trio[2].global_position = trio[1].global_position + Vector3(2, 0, 0)
+				trio[1]._trick(10.0)
+				check(trio[2].hp > trio[2].max_hp * 0.65, "a spotlight heals its friends")
+			"repo":
+				Rpg.clout = 50
+				trio[0]._repossess()
+				check(Rpg.clout < 50, "a repo man takes your Clout")
+				trio[0].take_hit({"damage": 9999.0, "source": hero, "slot": 0})
+				check(Rpg.clout >= 50, "knocking him out gets it back")
+		for e in trio:
+			if is_instance_valid(e):
+				e.queue_free()
+		await _frames(3)
+
+	# Every power set and every extra power goes off, and does what it says.
+	game.reset_stats()
+	Rpg.debt = 12000
+	game.level = 8
+	var my_set: String = game.build["primary"]
+	for sid in game.POWER_SETS:
+		var ps := PowerSet.create(sid, hero)
+		hero.add_child(ps)
+		var dummy := Enemy.new()
+		dummy.setup("brute", hero, district, 60.0)
+		main.add_child(dummy)
+		dummy.global_position = hero.global_position - Vector3(sin(hero._yaw), 0, cos(hero._yaw)) * 5.0 + Vector3.UP * 0.3
+		await _frames(3)
+		hero.target = dummy
+		var d0 := dummy.hp
+		var fired := 0
+		for i in 3:
+			if ps.use(i):
+				fired += 1
+			await _frames(75)
+		check(fired == 3 and dummy.hp < d0, "%s: all three powers hit (%d damage)" % [game.POWER_SETS[sid]["name"], int(d0 - dummy.hp)])
+		for i in 3:
+			check(Sound._stream(Sound._pick(ps.sound(i))) != null, "%s has a sound for %s" % [sid, ps.slots[i]["name"]])
+		ps.queue_free()
+		dummy.queue_free()
+		await _frames(2)
+	check(not Rpg.set_pool(0, "nonsense") and Rpg.set_pool(0, "chain") and hero.powers.slots[3]["name"] == "Chain Lightning", "you can learn an extra power")
+	check(Rpg.set_pool(1, "chain") and Rpg.pool[1] == "chain" and Rpg.pool[0] != "chain", "the same one can't fill both slots")
+	for pid in PoolPowers.LIST:
+		Rpg.set_pool(0, pid)
+		hero.powers.slots[3]["timer"] = 0.0
+		hero.endurance = 200.0
+		hero.max_endurance = 200.0
+		var ok := hero.try_power(3)
+		await _frames(8)
+		check(ok and hero.endurance < 200.0 and Sound._stream(Sound._pick(hero.powers.sound(3))) != null, "extra power: %s" % PoolPowers.LIST[pid]["name"])
+	await _frames(90)
+	hero.gloves_t = 5.0
+	check(is_zero_approx(float(hero.powers.info(10.0, {"building": 2.0})["building"])), "kid gloves never hurt the city")
+	hero.gloves_t = 0.0
+	hero.bubble_t = 3.0
+	var full := hero.hp
+	hero.take_hit({"damage": 50.0})
+	check(is_equal_approx(hero.hp, full), "a force bubble stops everything")
+	hero.bubble_t = 0.0
+	var wreck_it := Crater.make(district, hero.global_position + Vector3(5, 0, 0), 2.0, true)
+	var owed2: int = game.owed
+	Rpg.set_pool(0, "rewind")
+	hero.powers.slots[3]["timer"] = 0.0
+	hero.endurance = 200.0
+	hero.try_power(3)
+	await _frames(4)
+	check((wreck_it == null or not is_instance_valid(wreck_it) or wreck_it.fixed) and game.owed < owed2, "Rewind fixes the street and the bill")
+	game.build["primary"] = my_set
+	game.owed = 0
+	game.trust = 100.0
+	game.level = 5
+	hero.refresh_stats()
 
 	# Your character survives closing the game.
 	Rpg.add_clout(77)

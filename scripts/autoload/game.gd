@@ -11,6 +11,8 @@ const POWER_SETS := {
 	"kinetic": {"name": "Kinetic", "suit": Color(0.16, 0.38, 0.86), "trim": Color(0.85, 0.88, 0.95), "glow": Color(0.5, 0.85, 1.0)},
 	"gravity": {"name": "Gravity", "suit": Color(0.32, 0.12, 0.55), "trim": Color(0.08, 0.06, 0.12), "glow": Color(0.72, 0.36, 1.0)},
 	"hydro": {"name": "Ice/Water", "suit": Color(0.1, 0.62, 0.78), "trim": Color(0.92, 0.97, 1.0), "glow": Color(0.55, 0.92, 1.0)},
+	"storm": {"name": "Lightning", "suit": Color(0.24, 0.22, 0.44), "trim": Color(1.0, 0.9, 0.25), "glow": Color(0.75, 0.78, 1.0)},
+	"sonic": {"name": "Sound", "suit": Color(0.85, 0.2, 0.5), "trim": Color(0.16, 0.14, 0.2), "glow": Color(1.0, 0.55, 0.8)},
 }
 
 const MOVEMENTS := {
@@ -353,6 +355,8 @@ func _setup_input() -> void:
 	_keys("radio", [KEY_R])
 	_keys("target", [KEY_TAB])
 	_keys("sheet", [KEY_I])
+	_keys("pool_1", [KEY_X])
+	_keys("pool_2", [KEY_Z])
 	_keys("team", [KEY_G])
 	_keys("pickup_1", [KEY_1])
 	_keys("pickup_2", [KEY_2])
@@ -380,6 +384,8 @@ func _setup_input() -> void:
 	_button("radio", JOY_BUTTON_Y)
 	_button("target", JOY_BUTTON_DPAD_UP)
 	_button("sheet", JOY_BUTTON_BACK)
+	_button("pool_1", JOY_BUTTON_DPAD_LEFT)
+	_button("pool_2", JOY_BUTTON_DPAD_RIGHT)
 	_button("team", JOY_BUTTON_DPAD_DOWN)
 
 

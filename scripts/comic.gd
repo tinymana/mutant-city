@@ -442,6 +442,7 @@ static func font() -> Font:
 static func sfx(tree: SceneTree, pos: Vector3, text: String, color := Color(1.0, 0.8, 0.1), size := 96) -> void:
 	if tree == null or tree.current_scene == null:
 		return
+	Sound.word(text, pos)
 	var label := Label3D.new()
 	label.text = text
 	label.font = font()
@@ -469,6 +470,7 @@ static func sfx(tree: SceneTree, pos: Vector3, text: String, color := Color(1.0,
 static func number(tree: SceneTree, pos: Vector3, value: int, big := false, color := Color(1, 1, 1)) -> void:
 	if tree == null or tree.current_scene == null or value <= 0:
 		return
+	Sound.at("punch_big" if big else "punch", pos)
 	var label := Label3D.new()
 	label.text = str(value)
 	label.font = font()

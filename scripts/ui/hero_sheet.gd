@@ -209,7 +209,7 @@ func _gear_page() -> void:
 	for k in Rpg.STATS:
 		if Rpg.stat(k) > 0.0:
 			sums.append(Rpg.stat_line(k, Rpg.stat(k)))
-	left.add_child(_text("Total:  " + ("  ·  ".join(sums) if not sums.is_empty() else "nothing yet. Knock out Red Hand to find gear."), 20, Color(0.6, 1.0, 0.7), 640))
+	left.add_child(_text("Total:  " + ("  ·  ".join(sums) if not sums.is_empty() else "nothing yet. Knock out villains to find gear."), 20, Color(0.6, 1.0, 0.7), 640))
 	var right := VBoxContainer.new()
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right.add_theme_constant_override("separation", 10)
@@ -251,6 +251,35 @@ func _gear_page() -> void:
 
 func _powers_page() -> void:
 	var list := _scroll(_body)
+	for i in 2:
+		var need := PoolPowers.slot_level(i)
+		var open_now := Game.level >= need
+		var head := "EXTRA POWER  %s" % ["X", "Z"][i]
+		list.add_child(UIKit.label(head if open_now else "%s  ·  UNLOCKS AT LEVEL %d" % [head, need], 28, UIKit.GOLD if open_now else Color(0.62, 0.58, 0.75)))
+		if not open_now:
+			continue
+		var grid := GridContainer.new()
+		grid.columns = 3
+		grid.add_theme_constant_override("h_separation", 12)
+		grid.add_theme_constant_override("v_separation", 12)
+		list.add_child(grid)
+		for id in PoolPowers.LIST:
+			var pw: Dictionary = PoolPowers.LIST[id]
+			var on: bool = Rpg.pool[i] == id
+			var cv := _card(grid, UIKit.GOLD if on else pw["color"])
+			(cv.get_parent() as Control).size_flags_vertical = Control.SIZE_EXPAND_FILL
+			cv.add_child(UIKit.label(String(pw["name"]).to_upper(), 24, pw["color"]))
+			var tx := _text(pw["text"], 18, DIM, 380)
+			tx.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			cv.add_child(tx)
+			cv.add_child(_text("%ds recharge  ·  %d endurance" % [int(pw["cooldown"]), int(pw["cost"])], 17, Color(0.75, 0.72, 0.9), 380))
+			if on:
+				cv.add_child(UIKit.label("LEARNED", 20, UIKit.GOLD))
+			else:
+				var b := UIKit.button("LEARN", UIKit.GOLD, 18)
+				b.pressed.connect(func() -> void: Rpg.set_pool(i, id))
+				cv.add_child(b)
+	list.add_child(UIKit.label("YOUR MAIN POWERS", 28, UIKit.GOLD))
 	list.add_child(_text("Powers grow when you use them. Every K.O. trains the power that landed it, and K.O.s that break nothing train it 50% faster.", 22, DIM, 1400))
 	var set_id: String = Game.build["primary"]
 	var hero := get_tree().get_first_node_in_group("heroes") as Hero

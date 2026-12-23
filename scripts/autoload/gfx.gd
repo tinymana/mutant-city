@@ -44,6 +44,7 @@ func set_level(l: int, by_player := true) -> void:
 		auto = false
 	if Game.day_ends:
 		var c := ConfigFile.new()
+		c.load(file)
 		c.set_value("graphics", "level", level)
 		c.set_value("graphics", "auto", auto)
 		c.save(file)

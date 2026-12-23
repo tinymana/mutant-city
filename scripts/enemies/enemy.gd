@@ -24,6 +24,11 @@ var target: Hero
 var district: District
 var phase := 1
 var display_name := ""
+## Which villain group (see gangs.gd). Set before setup().
+var gang := "red_hand"
+var _trick_t := 3.0
+var _taken := 0
+var _under := false
 var level := 1
 ## The hero power that hit last (-1: a teammate, a car, the city).
 var last_slot := -1
@@ -88,7 +93,10 @@ func setup(k: String, hero: Hero, d: District, hp_scale := 1.0, lvl := 0) -> voi
 	cfg["dmg"] = float(cfg["dmg"]) * (1.0 + (level - 1) * 0.05)
 	max_hp = float(cfg["hp"]) * hp_scale * (1.0 + (level - 1) * 0.1)
 	hp = max_hp
-	display_name = {"thug": "Red Hand thug", "gunner": "Red Hand gunner", "brute": "Red Hand brute", "boss": "BIG MO", "nemesis": "Arch-nemesis"}[k]
+	display_name = str(Gangs.get_gang(gang)["units"].get(k, "Arch-nemesis"))
+	if k == "boss":
+		display_name = display_name.to_upper()
+	_trick_t = randf_range(2.0, 6.0)
 
 
 func _ready() -> void:
@@ -130,7 +138,7 @@ func _physics_process(delta: float) -> void:
 			avatar.look_at_point(target.global_position + Vector3.UP * 1.4, 0.35 if kind == "gunner" else 0.15, 1.0)
 		else:
 			avatar.look_at_point(global_position, 0.0, 0.0)
-	if held:
+	if held or _under:
 		return
 	if tumbling:
 		_tumble_step(delta)
@@ -186,6 +194,8 @@ func hear(pos: Vector3, yaw: float, frac: float, flags: int) -> void:
 	hp = maxf(1.0, max_hp * frac)
 	aggro = (flags & 8) != 0
 	held = (flags & 16) != 0
+	if avatar:
+		avatar.visible = (flags & 32) == 0
 	_stun_t = 0.3 if (flags & 4) != 0 else 0.0
 	var ice := (flags & 2) != 0
 	if ice != (_freeze_t > 0.0):
@@ -227,7 +237,7 @@ func perform(act: String, a: Vector3, b: float) -> void:
 		"alert":
 			_telegraph(b)
 		"shot":
-			Projectile.launch(get_tree().current_scene, global_position + Vector3.UP * 1.4, a, Color(1.0, 0.3, 0.25), 0.18, Combat.HERO | Combat.WORLD, func(_p: Vector3, _c: Object) -> void: pass, 0.0, [get_rid()])
+			Projectile.launch(get_tree().current_scene, global_position + Vector3.UP * 1.4, a, Gangs.get_gang(gang)["shot"], 0.18, Combat.HERO | Combat.WORLD, func(_p: Vector3, _c: Object) -> void: pass, 0.0, [get_rid()])
 		"slam":
 			var w := _warning_disc(b)
 			get_tree().create_timer(a.x).timeout.connect(func() -> void:
@@ -275,6 +285,11 @@ func _decide(delta: float) -> Vector3:
 	var to := goal - global_position
 	to.y = 0.0
 	var dist := to.length()
+	_trick_t -= delta
+	if _trick_t <= 0.0 and not attacking_city and kind != "nemesis":
+		_trick_t = randf_range(5.0, 8.0)
+		if _trick(dist):
+			return Vector3.ZERO
 	if kind == "boss":
 		_boss_think(dist, to)
 	elif dist <= range_needed and _attack_cd <= 0.0:
@@ -346,6 +361,8 @@ func _attack(at_city: bool) -> void:
 			var fwd := Vector3(sin(_model.rotation.y), 0, cos(_model.rotation.y))
 			var center := global_position + Vector3.UP * 1.0 + fwd * 1.4
 			var hits := Combat.hit_sphere(self, center, 1.5, {"damage": float(cfg["dmg"]), "source": self, "push": 5.0, "pop": 2.0, "building": 1.6 if at_city else 0.4}, Combat.ENEMY_TARGETS)
+			if gang == "repo" and hits > 0 and target and target.global_position.distance_to(center) < 2.6:
+				_repossess()
 			if hits > 0 and at_city:
 				Comic.sfx(get_tree(), center, ["SMASH!", "KRAK!", "CRUNCH!"].pick_random(), Color(0.9, 0.3, 0.3), 70)
 		"gunner":
@@ -372,12 +389,124 @@ func _attack(at_city: bool) -> void:
 			var aim := target.global_position + Vector3.UP * 1.1 - from
 			aim = aim.normalized().rotated(Vector3.UP, randf_range(-0.05, 0.05))
 			Net.foe_act(self, "shot", aim * 30.0)
-			Projectile.launch(get_tree().current_scene, from, aim * 30.0, Color(1.0, 0.3, 0.25), 0.18, Combat.HERO | Combat.WORLD, func(p: Vector3, c: Object) -> void:
+			Projectile.launch(get_tree().current_scene, from, aim * 30.0, Gangs.get_gang(gang)["shot"], 0.18, Combat.HERO | Combat.WORLD, func(p: Vector3, c: Object) -> void:
 				var r := Combat.receiver_of(c)
-				if r is Hero:
-					r.take_hit({"damage": float(cfg["dmg"]), "source": self, "knockback": aim * 2.0}), 0.0, [get_rid()])
+				if r is Hero and is_instance_valid(self):
+					_shot_lands(r, aim), 0.0, [get_rid()])
 		"brute":
 			_slam(4.2, 0.75, float(cfg["dmg"]), 1.6)
+
+
+## One trick per group, every few seconds. True if it takes over this turn.
+func _trick(dist: float) -> bool:
+	match gang:
+		"moles":
+			if kind != "gunner" and kind != "boss" and dist > 9.0 and dist < 45.0 and target.global_position.y < 3.0 and is_on_floor() and global_position.x < 2000.0:
+				_burrow()
+				return true
+		"encore":
+			if kind == "gunner":
+				var worst: Enemy = null
+				for e in get_tree().get_nodes_in_group("enemies"):
+					var en := e as Enemy
+					if en and en != self and not en.dead and en.gang == gang and en.hp < en.max_hp * 0.85 and en.global_position.distance_to(global_position) < 18.0:
+						if worst == null or en.hp / en.max_hp < worst.hp / worst.max_hp:
+							worst = en
+				if worst:
+					worst.hp = minf(worst.max_hp, worst.hp + worst.max_hp * 0.3)
+					_busy = 0.6
+					_swing(worst.global_position - global_position, 0.6, true)
+					Comic.sfx(get_tree(), worst.global_position + Vector3.UP * 2.6, "BRAVO!", Color(1.0, 0.85, 0.4), 80)
+					Comic.burst(get_tree(), worst.global_position + Vector3.UP * 1.4, Color(1.0, 0.9, 0.5), 16, 3.0, 0.2)
+					Sound.at("heal", worst.global_position)
+					return true
+	return false
+
+
+## Down into the street and up again right beside you.
+func _burrow() -> void:
+	_under = true
+	velocity = Vector3.ZERO
+	collision_layer = 0
+	Sound.at("dig", global_position)
+	Comic.burst(get_tree(), global_position + Vector3.UP * 0.3, Color(0.5, 0.38, 0.28), 18, 5.0, 0.35)
+	avatar.visible = false
+	await get_tree().create_timer(1.0).timeout
+	if dead or not is_inside_tree() or not is_instance_valid(target):
+		return
+	var spot := target.global_position + Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)).normalized() * 2.4
+	var hit := Combat.ray(self, spot + Vector3.UP * 1.5, spot + Vector3.DOWN * 8.0, Combat.WORLD)
+	if not hit.is_empty() and target.global_position.y < 6.0:
+		var warn := _warning_disc(1.6)
+		warn.global_position = hit["position"] + Vector3.UP * 0.1
+		Comic.burst(get_tree(), hit["position"], Color(0.5, 0.38, 0.28), 10, 3.0, 0.3)
+		await get_tree().create_timer(0.55).timeout
+		if is_instance_valid(warn):
+			warn.queue_free()
+		if dead or not is_inside_tree():
+			return
+		global_position = hit["position"] + Vector3.UP * 0.1
+		Comic.sfx(get_tree(), global_position + Vector3.UP * 2.4, "SURPRISE!", Color(1.0, 0.75, 0.25), 90)
+		Comic.burst(get_tree(), global_position, Color(0.5, 0.38, 0.28), 22, 7.0, 0.4)
+		Sound.at("crumble", global_position)
+		if kind == "brute" and district:
+			Crater.make(district, global_position, 2.0, false)
+		Combat.hit_sphere(self, global_position + Vector3.UP, 1.9, {"damage": float(cfg["dmg"]), "source": self, "push": 6.0, "pop": 5.0, "building": 0.3}, Combat.ENEMY_TARGETS)
+	_under = false
+	avatar.visible = true
+	collision_layer = Combat.ENEMIES
+	_busy = 0.5
+
+
+func _shot_lands(h: Hero, aim: Vector3) -> void:
+	var hit := {"damage": float(cfg["dmg"]), "source": self, "knockback": aim * 2.0}
+	match gang:
+		"static":
+			hit["drain"] = 14.0
+		"repo":
+			# A tow hook: it brings you to them.
+			hit["knockback"] = -aim * 17.0 + Vector3.UP * 3.0
+			hit["hook"] = true
+			Comic.sfx(get_tree(), h.global_position + Vector3.UP * 2.3, "YOINK!", Color(0.7, 1.0, 0.6), 90)
+	h.take_hit(hit)
+
+
+## Takes some Clout. Knock this one out to get it back.
+func _repossess() -> void:
+	if target is RemoteHero:
+		return
+	var n := mini(Rpg.clout, 3 + int(level / 3.0))
+	if n <= 0:
+		return
+	Rpg.clout -= n
+	Rpg.changed.emit()
+	_taken += n
+	Comic.sfx(get_tree(), target.global_position + Vector3.UP * 2.6, "REPOSSESSED! -%d CLOUT" % n, Color(0.55, 1.0, 0.55), 70)
+	Sound.at("stamp", target.global_position)
+
+
+## The Static don't go quietly: two seconds after they drop, they blow.
+func _short_circuit() -> void:
+	var tree := get_tree()
+	Comic.sfx(tree, global_position + Vector3.UP * 2.0, "BZZZT!", Color(0.5, 0.95, 1.0), 90)
+	await tree.create_timer(1.1).timeout
+	if not is_inside_tree():
+		return
+	var p := avatar.hips_position()
+	Comic.ring(tree, p, 3.6, Color(0.5, 0.95, 1.0), 0.3)
+	Comic.burst(tree, p, Color(0.5, 0.95, 1.0), 30, 9.0, 0.3, 0.5)
+	Comic.sfx(tree, p + Vector3.UP * 1.5, "BOOM!", Color(0.5, 0.95, 1.0), 110)
+	if not puppet:
+		Combat.hit_sphere(self, p, 3.6, {"damage": 14.0 + level, "source": self, "push": 9.0, "pop": 4.0, "building": 0.5, "slot": -1}, Combat.HERO | Combat.ENEMIES | Combat.WORLD | Combat.PROPS)
+
+
+## An understudy's big moment.
+func step_up() -> void:
+	hp = max_hp
+	cfg["dmg"] = float(cfg["dmg"]) * 1.35
+	cfg["speed"] = float(cfg["speed"]) * 1.15
+	avatar.set_glow(0.5, Color(1.0, 0.8, 0.3))
+	Comic.sfx(get_tree(), global_position + Vector3.UP * 2.6, "MY TURN!", Color(1.0, 0.85, 0.4), 100)
 
 
 func _slam(radius: float, windup: float, damage: float, building: float) -> void:
@@ -538,7 +667,8 @@ func alert_crew() -> void:
 			m.aggro = true
 			m._attack_cd = randf_range(0.4, 1.2)
 			if first:
-				Comic.sfx(get_tree(), m.global_position + Vector3.UP * 2.4, ["HEY!", "GET 'IM!", "IT'S A HERO!", "RED HAND!"].pick_random(), Color(1.0, 0.35, 0.3), 100)
+				Comic.sfx(get_tree(), m.global_position + Vector3.UP * 2.4, (Gangs.get_gang(gang)["shouts"] as Array).pick_random(), Gangs.get_gang(gang)["color"], 100)
+				Sound.at("chant" if gang == "encore" else ("zap" if gang == "static" else "alert"), m.global_position)
 				first = false
 	aggro = true
 
@@ -554,7 +684,7 @@ func take_hit(info: Dictionary) -> void:
 	var d := float(info.get("damage", 0.0))
 	if _freeze_t > 0.0:
 		d *= 1.5
-	if kind == "brute" and info.has("point"):
+	if kind == "brute" and info.has("point") and not info.get("pierce", false):
 		var to_hit: Vector3 = info["point"] - global_position
 		to_hit.y = 0.0
 		var fwd := Vector3(sin(_model.rotation.y), 0, cos(_model.rotation.y))
@@ -674,6 +804,20 @@ func _die(award: bool) -> void:
 			Rpg.give_pickup()
 		Game.bump("kos")
 		Comic.sfx(get_tree(), global_position + Vector3.UP * 2.4 * float(cfg["scale"]), "K.O.!" if kind != "boss" else "KNOCKOUT!", Color(1, 1, 1), 110 if kind != "boss" else 200)
+	if _taken > 0:
+		Rpg.add_clout(_taken)
+		Comic.sfx(get_tree(), global_position + Vector3.UP * 3.2, "GOT IT BACK! +%d" % _taken, Color(0.55, 1.0, 0.55), 80)
+		_taken = 0
+	avatar.visible = true
+	if gang == "static" and award:
+		_short_circuit()
+	if gang == "encore" and not puppet:
+		for e in get_tree().get_nodes_in_group("enemies"):
+			var u := e as Enemy
+			if u and u.gang == gang and u.kind == "thug" and not u.dead and u.global_position.distance_to(global_position) < 16.0:
+				if randf() < 0.5:
+					u.step_up()
+				break
 	died.emit(self)
 	avatar.freeze(false)
 	avatar.set_glow(0.0, Color.BLACK)
@@ -700,7 +844,10 @@ func _build_model() -> void:
 	avatar = Avatar.new()
 	avatar.scale = Vector3.ONE * s
 	add_child(avatar)
-	avatar.build(gender, Avatar.gang_look(kind, rng))
+	var look := Avatar.gang_look(kind, rng)
+	Gangs.dress(look, gang, kind, rng)
+	avatar.build(gender, look)
+	Gangs.headgear(avatar, gang, kind)
 	_model = avatar
 	match kind:
 		"gunner":
@@ -709,15 +856,15 @@ func _build_model() -> void:
 		"brute":
 			var shield := Comic.box(avatar.bone_node("LeftLowerArm"), Vector3(0.8, 0.95, 0.1), Color(0.62, 0.66, 0.72), Vector3(0.12, 0.12, 0.0))
 			shield.rotation.y = PI * 0.5
-			Comic.box(shield, Vector3(0.34, 0.34, 0.06), Color(0.86, 0.14, 0.14), Vector3(0, 0.05, 0.07))
+			Comic.box(shield, Vector3(0.34, 0.34, 0.06), Gangs.get_gang(gang)["color"].darkened(0.15), Vector3(0, 0.05, 0.07))
 		"boss":
 			var label := Label3D.new()
-			label.text = "BIG MO"
+			label.text = display_name
 			label.font = Comic.font()
 			label.font_size = 64
 			label.outline_size = 16
 			label.outline_modulate = Comic.INK
-			label.modulate = Color(1.0, 0.3, 0.25)
+			label.modulate = Gangs.get_gang(gang)["color"]
 			label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 			label.pixel_size = 0.01
 			label.position.y = 2.25
