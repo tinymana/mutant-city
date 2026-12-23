@@ -39,6 +39,13 @@ var _target_rank: Label
 var _target_bar: ProgressBar
 var _bill_pending := 0
 var wreck: WreckMeter
+var sheet: HeroSheet
+var _missions: VBoxContainer
+var _mission_box: PanelContainer
+var _feed: VBoxContainer
+var _party: VBoxContainer
+var _hint_box: PanelContainer
+var _hint: Label
 var _day_bar: ProgressBar
 var _day_warned := 0
 var _going_home := false
@@ -77,6 +84,15 @@ func _ready() -> void:
 	_big = UIKit.outlined("", 110)
 	_center(root, _big, Vector2(0, -180))
 	_big.visible = false
+	_build_missions(root)
+	_build_feed(root)
+	_build_party(root)
+	_build_hint(root)
+	sheet = HeroSheet.new()
+	root.add_child(sheet)
+	sheet.closed.connect(func() -> void:
+		get_tree().paused = false
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED)
 	_pause = _build_pause(root)
 	_debrief = Control.new()
 	_debrief.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -105,6 +121,16 @@ func bind(m: Node) -> void:
 	Game.collateral.connect(_on_collateral)
 	Game.repaid.connect(_on_repaid)
 	Game.headline.connect(show_caption)
+	Rpg.feed.connect(add_feed)
+	Rpg.changed.connect(_update_missions)
+	Rpg.mission_updated.connect(func(_m: Dictionary) -> void: _update_missions())
+	Rpg.mission_done.connect(_on_mission_done)
+	Rpg.power_ranked.connect(_on_power_ranked)
+	m.life.talk.connect(func(c: Contact) -> void:
+		_open_sheet()
+		sheet.open_contact(c))
+	m.life.team_changed.connect(_update_party)
+	_update_missions()
 	_on_trust(Game.trust)
 	Game.leveled_up.connect(_on_level_up)
 	_on_health(hero.hp, hero.max_hp)
@@ -116,8 +142,18 @@ func bind(m: Node) -> void:
 
 
 func _process(delta: float) -> void:
-	if Input.is_action_just_pressed("pause") and not _debrief.visible:
+	if sheet.visible:
+		if Input.is_action_just_pressed("pause") or Input.is_action_just_pressed("sheet"):
+			sheet.close()
+	elif Input.is_action_just_pressed("pause") and not _debrief.visible:
 		toggle_pause()
+	elif Input.is_action_just_pressed("sheet") and not get_tree().paused and not _debrief.visible:
+		_open_sheet()
+		sheet.open()
+	if main and main.get("life"):
+		var h: String = main.life.hint
+		_hint_box.visible = h != "" and not get_tree().paused and not _prompt_box.visible
+		_hint.text = h
 	if _caption_t > 0.0:
 		_caption_t -= delta
 		if _caption_t <= 0.0:
@@ -238,6 +274,126 @@ func _fill_style(c: Color) -> StyleBoxFlat:
 	fg.border_color = UIKit.INK
 	fg.set_border_width_all(3)
 	return fg
+
+
+# --- The MMO side: missions, the feed, your team ----------------------------
+
+func _open_sheet() -> void:
+	get_tree().paused = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+func _build_missions(root: Control) -> void:
+	_mission_box = UIKit.pad(UIKit.panel(UIKit.NIGHT), 18, 12)
+	_mission_box.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_mission_box.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_mission_box.position = Vector2(-28, 262)
+	_mission_box.custom_minimum_size = Vector2(340, 0)
+	_mission_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_mission_box)
+	_missions = VBoxContainer.new()
+	_missions.add_theme_constant_override("separation", 5)
+	_mission_box.add_child(_missions)
+
+
+func _update_missions() -> void:
+	for c in _missions.get_children():
+		_missions.remove_child(c)
+		c.queue_free()
+	_missions.add_child(UIKit.label("MISSIONS", 24, UIKit.GOLD))
+	if Rpg.missions.is_empty():
+		_missions.add_child(UIKit.label("Talk to someone with a !", 20, Color(0.85, 0.85, 0.95), false))
+	for m in Rpg.missions.slice(0, 4):
+		_missions.add_child(UIKit.label("%s%s   %d/%d" % ["★ " if m["story"] else "", m["title"], int(m["have"]), int(m["count"])], 20, Color(1.0, 0.85, 0.4) if m["story"] else Color(0.85, 0.93, 1.0), false))
+	_mission_box.reset_size()
+
+
+func _on_mission_done(m: Dictionary) -> void:
+	_pop("MISSION COMPLETE!")
+	if String(m.get("done", "")) != "":
+		show_caption("%s: \"%s\"" % [m["contact"], m["done"]], 9.0)
+	else:
+		show_caption("%s done! +%d XP, +%d Clout" % [m["title"], int(m["xp"]), int(m["clout"])])
+
+
+func _on_power_ranked(set_id: String, slot: int, rank: int) -> void:
+	var nm: String = hero.powers.slots[slot]["name"] if set_id == hero.powers.set_id else "Power"
+	add_feed("%s is now rank %d!" % [nm, rank], Color(1.0, 0.85, 0.2))
+	if rank == Rpg.PERK_RANK:
+		_pop("%s MASTERED!" % nm.to_upper())
+		show_caption("%s: %s." % [nm, Rpg.perk_text(slot)], 6.0)
+
+
+func _build_feed(root: Control) -> void:
+	_feed = VBoxContainer.new()
+	_feed.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	_feed.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_feed.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_feed.position = Vector2(-28, -26)
+	_feed.add_theme_constant_override("separation", 3)
+	_feed.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_feed)
+
+
+## The running log: loot, missions, rank-ups and the hero radio. Lines fade on their own.
+func add_feed(text: String, color := Color(1, 1, 1)) -> void:
+	var l := UIKit.label(text, 21, color, false)
+	l.add_theme_color_override("font_outline_color", UIKit.INK)
+	l.add_theme_constant_override("outline_size", 7)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size = Vector2(520, 0)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_feed.add_child(l)
+	while _feed.get_child_count() > 7:
+		var old := _feed.get_child(0)
+		_feed.remove_child(old)
+		old.queue_free()
+	var tw := l.create_tween()
+	tw.tween_interval(11.0)
+	tw.tween_property(l, "modulate:a", 0.0, 1.5)
+	tw.tween_callback(l.queue_free)
+
+
+func _build_party(root: Control) -> void:
+	_party = VBoxContainer.new()
+	_party.position = Vector2(28, 118)
+	_party.add_theme_constant_override("separation", 8)
+	_party.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_party)
+
+
+func _update_party() -> void:
+	for c in _party.get_children():
+		_party.remove_child(c)
+		c.queue_free()
+	var team: Array = main.life.team
+	if team.is_empty():
+		return
+	_party.add_child(UIKit.outlined("TEAM", 28, Color(0.5, 1.0, 0.6)))
+	for a in team:
+		var p := UIKit.pad(UIKit.panel(UIKit.NIGHT), 16, 8)
+		p.custom_minimum_size = Vector2(290, 0)
+		p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_party.add_child(p)
+		var v := VBoxContainer.new()
+		v.add_theme_constant_override("separation", 0)
+		p.add_child(v)
+		v.add_child(UIKit.label("%s   LV %d" % [a.hero_name, a.level], 23, Color(1, 1, 1)))
+		v.add_child(UIKit.label("%s  ·  %s" % [Game.POWER_SETS[a.power]["name"], a.group_name], 17, a.color, false))
+
+
+func _build_hint(root: Control) -> void:
+	_hint_box = UIKit.panel(UIKit.PAPER)
+	_hint_box.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_hint_box.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_hint_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_hint_box.position.y = -150
+	_hint_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hint_box.visible = false
+	root.add_child(_hint_box)
+	_hint = UIKit.label("", 28, UIKit.VIOLET)
+	_hint_box.add_child(_hint)
 
 
 # --- Layout ---------------------------------------------------------------
@@ -460,7 +616,8 @@ func _build_pause(root: Control) -> Control:
 		"Left click basic power · Right click heavy · Q area power · Tab target\n" +
 		"Powers cost endurance (blue bar) · Flying: Shift afterburner, Ctrl barrel roll\n" +
 		"Careful! What YOU break costs trust until you fix it (rebuild, clear, help up)\n" +
-		"F movement power · E interact (hold) · R radio (find trouble)\n" +
+		"F movement power · E talk or work (hold) · R radio (find trouble)\n" +
+		"I hero sheet: gear, powers, missions · G team up with a nearby hero\n" +
 		"Esc pause · Controller supported", 20, UIKit.INK, false)
 	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(help)
@@ -521,10 +678,17 @@ func _on_stage(stage: String, title: String, sub: String) -> void:
 			_pop(title)
 
 
-func show_caption(text: String) -> void:
+func show_caption(text: String, seconds := 3.5) -> void:
 	_caption.text = text
+	# Long lines wrap instead of running under the patrol bar.
+	var wide := _caption.get_theme_font("font").get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x > 560.0
+	_caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if wide else TextServer.AUTOWRAP_OFF
+	_caption.custom_minimum_size.x = 560.0 if wide else 0.0
+	_caption.size = Vector2(560.0 if wide else 0.0, 0.0)
+	_caption_box.reset_size()
+	_caption_box.reset_size.call_deferred()
 	_caption_box.modulate.a = 1.0
-	_caption_t = 3.5
+	_caption_t = seconds
 	_caption_box.scale = Vector2(0.85, 0.85)
 	var tw := create_tween()
 	tw.tween_property(_caption_box, "scale", Vector2.ONE, 0.15).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
@@ -554,6 +718,7 @@ func _on_health(hp: float, max_hp: float) -> void:
 func _on_xp(xp: int, level: int, needed: int) -> void:
 	_xp_bar.value = float(xp) / maxf(1.0, needed)
 	_xp_label.text = "LV %d" % level
+	_xp_bar.tooltip_text = "%d / %d XP" % [xp, needed]
 
 
 func _on_level_up(level: int) -> void:

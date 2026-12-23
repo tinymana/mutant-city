@@ -45,6 +45,7 @@ var _victim: Civilian
 ## Street crews: Red Hand groups hanging around corners, City of Heroes style.
 var crews: Array = []
 var _crew_t := 5.0
+var _crew_check := 1.0
 
 
 func _ready() -> void:
@@ -63,6 +64,10 @@ func start() -> void:
 
 func _process(delta: float) -> void:
 	_crew_t -= delta
+	_crew_check -= delta
+	if _crew_check <= 0.0:
+		_crew_check = 1.0
+		_retire_crews()
 	if _crew_t <= 0.0:
 		_crew_t = 20.0
 		_refresh_crews()
@@ -166,7 +171,7 @@ func _trickle(delta: float) -> void:
 
 func _spawn(kind: String, around: Vector3) -> Enemy:
 	var e := Enemy.new()
-	e.setup(kind, hero, district, 1.0 + (Game.level - 1) * 0.1)
+	e.setup(kind, hero, district)
 	get_parent().add_child(e)
 	var off := Vector3(randf_range(-6, 6), 0, randf_range(-6, 6))
 	e.global_position = around + off + Vector3.UP * 0.5
@@ -208,6 +213,8 @@ func _end_event(won: bool) -> void:
 				en.queue_free()
 		_alive.clear()
 	event_ended.emit(event_kind, won)
+	if won:
+		Rpg.notify("event_won", event_kind)
 	_victim = null
 
 
@@ -309,10 +316,13 @@ func spawn_crew() -> void:
 		kinds.append("thug" if randf() < 0.6 else "gunner")
 	if threat > 35.0 and randf() < 0.35:
 		kinds.append("brute")
+	# A bigger team draws a bigger crowd.
+	for ally in get_tree().get_nodes_in_group("teammates"):
+		kinds.append("gunner" if randf() < 0.35 else "thug")
 	var crew: Array = []
 	for i in kinds.size():
 		var e := Enemy.new()
-		e.setup(kinds[i], hero, district, 1.0 + (Game.level - 1) * 0.1)
+		e.setup(kinds[i], hero, district)
 		e.loiter = true
 		e.aggro = false
 		get_parent().add_child(e)
@@ -335,6 +345,13 @@ func spawn_crew() -> void:
 
 ## Beaten crews are replaced (a little later) somewhere else in the district.
 func _refresh_crews() -> void:
+	_retire_crews()
+	if crews.size() < _crew_target() and stage == "patrol":
+		spawn_crew()
+
+
+## Drops beaten crews from the list (and tells missions about them).
+func _retire_crews() -> void:
 	var live: Array = []
 	for c in crews:
 		var any := false
@@ -343,9 +360,9 @@ func _refresh_crews() -> void:
 				any = true
 		if any:
 			live.append(c)
+		else:
+			Rpg.notify("crew")
 	crews = live
-	if crews.size() < _crew_target() and stage == "patrol":
-		spawn_crew()
 
 
 ## The nearest crew still standing, for the HUD tracker (zero when none).
@@ -440,6 +457,7 @@ func _boss_down() -> void:
 		if is_instance_valid(e):
 			e.take_hit({"damage": 9999.0})
 	event_ended.emit("boss", true)
+	Rpg.notify("event_won", "boss")
 
 
 func _pick_hot_spot(min_d: float, max_d: float) -> Vector3:

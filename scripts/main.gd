@@ -9,6 +9,7 @@ var director: ThreatDirector
 var volunteers: Volunteers
 var jobs: CityJobs
 var hud: Hud
+var life: CityLife
 var _sky: ProceduralSkyMaterial
 var _sun: DirectionalLight3D
 var _env: Environment
@@ -47,10 +48,17 @@ func _ready() -> void:
 	volunteers.district = district
 	volunteers.hero = hero
 	add_child(volunteers)
+	life = CityLife.new()
+	life.name = "CityLife"
+	life.district = district
+	life.hero = hero
+	life.jobs = jobs
+	add_child(life)
 	hud = Hud.new()
 	hud.name = "Hud"
 	add_child(hud)
 	hud.bind(self)
+	life.start()
 	district.floors_lost.connect(func(n: int) -> void: director.threat = minf(100.0, director.threat + n))
 	jobs.job_done.connect(func(t: String, _xp: int) -> void:
 		director.threat = maxf(0.0, director.threat - 2.0))

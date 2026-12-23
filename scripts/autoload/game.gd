@@ -232,10 +232,12 @@ func add_xp(amount: int, from_repair := false) -> int:
 		amount = int(round(amount * 1.25))
 	xp += amount
 	stats["xp"] = stats.get("xp", 0) + amount
-	while xp >= xp_needed():
+	while level < Rpg.MAX_LEVEL and xp >= xp_needed():
 		xp -= xp_needed()
 		level += 1
 		leveled_up.emit(level)
+	if level >= Rpg.MAX_LEVEL:
+		xp = 0
 	xp_changed.emit(xp, level, xp_needed())
 	return amount
 
@@ -331,6 +333,8 @@ func _setup_input() -> void:
 	_keys("interact", [KEY_E])
 	_keys("radio", [KEY_R])
 	_keys("target", [KEY_TAB])
+	_keys("sheet", [KEY_I])
+	_keys("team", [KEY_G])
 	_keys("pause", [KEY_ESCAPE, KEY_P])
 	_mouse("attack", MOUSE_BUTTON_LEFT)
 	_mouse("heavy", MOUSE_BUTTON_RIGHT)
@@ -352,6 +356,8 @@ func _setup_input() -> void:
 	_button("pause", JOY_BUTTON_START)
 	_button("radio", JOY_BUTTON_Y)
 	_button("target", JOY_BUTTON_DPAD_UP)
+	_button("sheet", JOY_BUTTON_BACK)
+	_button("team", JOY_BUTTON_DPAD_DOWN)
 
 
 func _ensure(action: String) -> void:

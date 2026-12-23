@@ -92,6 +92,19 @@ const COMING_SOON := {
 const ORDER := ["financial", "docks", "oldquarter", "midtown", "uptown"]
 
 
+## Enemy levels in each district, like zones in an MMO.
+const LEVELS := {"docks": Vector2i(1, 8), "oldquarter": Vector2i(3, 12), "midtown": Vector2i(5, 20), "uptown": Vector2i(8, 30), "financial": Vector2i(12, 50)}
+
+
+static func level_range(id: String) -> Vector2i:
+	return LEVELS.get(id, Vector2i(1, 50))
+
+
+static func enemy_level(id: String, hero_level: int) -> int:
+	var r := level_range(id)
+	return clampi(hero_level + Game.rng.randi_range(-1, 1), r.x, r.y)
+
+
 static func style(id: String) -> Dictionary:
 	return DISTRICTS.get(id, DISTRICTS["docks"])
 

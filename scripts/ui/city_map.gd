@@ -114,7 +114,8 @@ func _select(id: String) -> void:
 	_blurb.text = info["blurb"]
 	var fr: Vector2i = info["floors"]
 	var tr: Vector2i = info["tall_floors"]
-	var lines := ["Buildings: %d–%d floors, towers up to %d" % [fr.x, fr.y, tr.y]]
+	var lv := Island.level_range(id)
+	var lines := ["LEVELS %d–%d%s" % [lv.x, lv.y, "  (tough for you)" if lv.x > Game.level + 1 else ""], "Buildings: %d–%d floors, towers up to %d" % [fr.x, fr.y, tr.y]]
 	if float(info.get("glass", 0.0)) > 0.4:
 		lines.append("Glass towers everywhere")
 	if float(info.get("billboards", 0.0)) > 0.6:
@@ -129,6 +130,9 @@ func _select(id: String) -> void:
 	_hot_tag.text = "⚠ RED HAND ACTIVITY REPORTED!" if id == _hot else "QUIET… FOR NOW"
 	_hot_tag.add_theme_color_override("font_color", UIKit.RED if id == _hot else Color(0.35, 0.55, 0.35))
 	queue_redraw()
+	var ch := Rpg.next_chapter()
+	if not ch.is_empty() and ch["style"] == id and Game.level >= int(ch["level"]) and not Rpg.has_mission(ch["id"]):
+		_facts.text += "\n★ Story: %s is looking for you." % ch["contact"]
 
 
 func _go() -> void:

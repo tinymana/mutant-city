@@ -396,6 +396,8 @@ func _complete_step(job: Dictionary) -> void:
 			Comic.sfx(get_tree(), pos + Vector3.UP * 3.0, ["THANK YOU!", "BLESS YOU!", "OUR HERO!"].pick_random(), Color(0.45, 0.8, 1.0), 90)
 	xp = Game.add_xp(xp, true)
 	done_count += 1
+	Rpg.notify("job", type)
+	Rpg.add_clout(3 + Game.level)
 	job_done.emit(type, xp)
 	job["steps"] = int(job["steps"]) - 1
 	if int(job["steps"]) <= 0:

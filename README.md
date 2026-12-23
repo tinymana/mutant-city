@@ -46,3 +46,12 @@ One procedurally built district, "The Docks": a 5 × 2 grid of city blocks by th
 godot --headless --path . res://tests/smoke_test.tscn
 ```
 Plays the whole loop headless (destruction, every power, patrol events, Big Mo, titans, city jobs, the creator, the patrol report) and exits with the number of failures.
+
+
+## Character, missions and teams
+
+- Your character (level, build, gear, power ranks, Clout, missions, story) saves to `user://character.json` (`scripts/autoload/rpg.gd`). Tests and screenshot tools turn `Game.day_ends` off, which also stops saves.
+- **I** opens the hero sheet (gear, powers, missions). **E** talks to a contact. **G** teams up with a nearby hero, or lets a teammate go.
+- Enemies drop gear in five rarities. Clout upgrades what you wear. Powers rank up 1 to 10 from the K.O.s they land; rank 5 unlocks a bonus.
+- Districts have level ranges (`Island.LEVELS`). Two contacts live in each (`Rpg.CONTACTS`); the story is `Rpg.STORY`, odd jobs are `Rpg.TEMPLATES`.
+- The other heroes (`scripts/hero/ally_hero.gd`) are run by the computer. There is no online play yet.

@@ -143,7 +143,31 @@ func _ready() -> void:
 
 func _apply_build() -> void:
 	movement = Game.build["movement"]
+	_apply_stats()
+	hp = max_hp
+	endurance = max_endurance
+	if is_local:
+		Rpg.gear_changed.connect(refresh_stats)
+		Game.leveled_up.connect(func(_l: int) -> void:
+			refresh_stats()
+			heal(max_hp)
+			endurance = max_endurance)
+
+
+## Level or gear changed: work the numbers out again, keeping the same share of health.
+func refresh_stats() -> void:
+	var f := hp / maxf(1.0, max_hp)
+	_apply_stats()
+	if not downed:
+		hp = clampf(max_hp * f, 1.0, max_hp)
+	endurance = minf(endurance, max_endurance)
+	health_changed.emit(hp, max_hp)
+
+
+func _apply_stats() -> void:
 	max_hp = 120.0
+	cooldown_mult = 1.0
+	area_cooldown_mult = 1.0
 	if Game.has_origin("cosmic"):
 		max_hp *= 1.15
 	if Game.has_quirk("glass_cannon"):
@@ -152,12 +176,13 @@ func _apply_build() -> void:
 		cooldown_mult = 0.9
 	if Game.has_origin("tech_fused"):
 		area_cooldown_mult = 0.75
-	max_hp += (Game.level - 1) * 6.0
-	hp = max_hp
+	max_hp += (Game.level - 1) * 6.0 + Rpg.stat("health")
+	max_endurance = 100.0 + Rpg.stat("endurance")
+	cooldown_mult *= 1.0 / (1.0 + Rpg.stat("cooldown") / 100.0)
 
 
 func damage_mult() -> float:
-	var m := 1.0 + (Game.level - 1) * 0.04
+	var m := (1.0 + (Game.level - 1) * 0.04) * (1.0 + Rpg.stat("damage") / 100.0)
 	if Game.has_quirk("glass_cannon"):
 		m *= 1.4
 	if Game.has_origin("ancient_bloodline") and hp < max_hp * 0.5:
@@ -649,7 +674,7 @@ static func con_of(n: Node3D) -> Dictionary:
 	var e := n as Enemy
 	if e == null:
 		return {"name": "?", "rank": "", "color": Color(1, 1, 1)}
-	var nm := e.display_name if e.display_name != "" else "Red Hand " + e.kind.capitalize()
+	var nm := "%s  LV %d" % [e.display_name if e.display_name != "" else "Red Hand " + e.kind.capitalize(), e.level]
 	match e.kind:
 		"brute":
 			return {"name": nm, "rank": "LIEUTENANT", "color": Color(1.0, 0.85, 0.2)}

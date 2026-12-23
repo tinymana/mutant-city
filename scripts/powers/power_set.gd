@@ -9,6 +9,11 @@ var color := Color.WHITE
 var set_id := ""
 var slots: Array[Dictionary] = []
 var hit_words: Array = ["POW!"]
+## Which power is hitting right now (so K.O.s train the right one).
+var using := 0
+var _fan := 0.0
+var _uses := 0
+var _crit := false
 
 
 static func create(id: String, owner_hero: Hero) -> PowerSet:
@@ -47,7 +52,7 @@ func ready_fraction(i: int) -> float:
 
 
 func _cooldown(i: int) -> float:
-	var cd := float(slots[i]["cooldown"]) * hero.cooldown_mult
+	var cd := float(slots[i]["cooldown"]) * hero.cooldown_mult * Rpg.rank_cooldown(set_id, i)
 	if i == 2:
 		cd *= hero.area_cooldown_mult
 	return cd
@@ -59,9 +64,20 @@ func use(i: int) -> bool:
 	if float(slots[i].get("timer", 0.0)) > 0.0:
 		return false
 	slots[i]["timer"] = _cooldown(i)
+	using = i
+	var perk := Rpg.power_rank(set_id, i) >= Rpg.PERK_RANK
+	if perk and i > 0 and Game.rng.randf() < 0.25:
+		slots[i]["timer"] = 0.4
+		Comic.sfx(get_tree(), hero.global_position + Vector3.UP * 2.8, "AGAIN!", color, 90)
 	match i:
 		0:
+			_uses += 1
 			_basic()
+			if perk and _uses % 4 == 0:
+				for f in [-0.1, 0.1]:
+					_fan = f
+					_basic()
+				_fan = 0.0
 		1:
 			_heavy()
 		2:
@@ -83,7 +99,10 @@ func _area() -> void:
 
 ## Damage after level, quirks and origin. Unstable heroes sometimes surge.
 func dmg(base: float) -> float:
-	var d := base * hero.damage_mult()
+	var d := base * hero.damage_mult() * Rpg.rank_damage(set_id, using)
+	if Game.rng.randf() < 0.03 + Rpg.stat("crit") / 100.0:
+		d *= 2.0
+		_crit = true
 	if Game.has_quirk("unstable") and Game.rng.randf() < 0.15:
 		d *= 2.0
 		Comic.sfx(get_tree(), hero.global_position + Vector3.UP * 2.6, "SURGE!", color, 90)
@@ -91,15 +110,21 @@ func dmg(base: float) -> float:
 
 
 func info(base_damage: float, extra := {}) -> Dictionary:
-	var i := {"damage": dmg(base_damage), "source": hero, "kind": set_id, "words": hit_words, "color": color}
+	_crit = false
+	var i := {"damage": dmg(base_damage), "source": hero, "kind": set_id, "words": hit_words, "color": color, "slot": using}
+	i["crit"] = _crit
 	i.merge(extra, true)
 	return i
 
 
 func shoot(speed: float, radius: float, on_hit: Callable, grav := 0.0) -> Projectile:
 	var from := hero.hand_pos()
-	var vel := hero.aim_dir(from) * speed
-	return Projectile.launch(hero.get_tree().current_scene, from, vel, color, radius, Combat.HERO_TARGETS, on_hit, grav, [hero.get_rid()])
+	var vel := (hero.aim_dir(from) * speed).rotated(Vector3.UP, _fan)
+	var slot := using
+	var landed := func(p: Vector3, c: Object) -> void:
+		using = slot
+		on_hit.call(p, c)
+	return Projectile.launch(hero.get_tree().current_scene, from, vel, color, radius, Combat.HERO_TARGETS, landed, grav, [hero.get_rid()])
 
 
 ## The nearest enemy roughly in front of the camera, for melee lunges.

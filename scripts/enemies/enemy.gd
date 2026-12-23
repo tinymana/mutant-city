@@ -23,6 +23,9 @@ var target: Hero
 var district: District
 var phase := 1
 var display_name := ""
+var level := 1
+## The hero power that hit last (-1: a teammate, a car, the city).
+var last_slot := -1
 
 var _attack_cd := 1.0
 var _busy := 0.0
@@ -62,12 +65,15 @@ var _charge_hit_hero := false
 var _ice: MeshInstance3D
 
 
-func setup(k: String, hero: Hero, d: District, hp_scale := 1.0) -> void:
+## Enemies are a level near yours, inside the district's level range (Island.level_range).
+func setup(k: String, hero: Hero, d: District, hp_scale := 1.0, lvl := 0) -> void:
 	kind = k
-	cfg = KINDS[k]
+	cfg = KINDS[k].duplicate()
 	target = hero
 	district = d
-	max_hp = float(cfg["hp"]) * hp_scale
+	level = lvl if lvl > 0 else Island.enemy_level(d.style_id if d else "docks", Game.level)
+	cfg["dmg"] = float(cfg["dmg"]) * (1.0 + (level - 1) * 0.05)
+	max_hp = float(cfg["hp"]) * hp_scale * (1.0 + (level - 1) * 0.1)
 	hp = max_hp
 	display_name = {"thug": "Red Hand thug", "gunner": "Red Hand gunner", "brute": "Red Hand brute", "boss": "BIG MO"}[k]
 
@@ -456,8 +462,9 @@ func take_hit(info: Dictionary) -> void:
 				Comic.sfx(get_tree(), global_position + Vector3.UP * 2.5, "KLANG!", Color(0.8, 0.85, 0.95), 80)
 	hp -= d
 	Game.bump("damage", int(d))
+	last_slot = int(info.get("slot", 0)) if Combat.by_hero(info) else -1
 	if Combat.by_hero(info):
-		var big := d >= 30.0
+		var big := d >= 30.0 or bool(info.get("crit", false))
 		Comic.number(get_tree(), global_position + Vector3.UP * (2.1 * float(cfg["scale"])), int(round(d)), big)
 		if big or hp <= 0.0:
 			Combat.hitstop(get_tree(), 0.07 if big else 0.04)
@@ -531,7 +538,13 @@ func _die(award: bool) -> void:
 	collision_mask = Combat.WORLD
 	_show_ice(false)
 	if award:
-		Game.add_xp(int(round(float(cfg["xp"]) * Game.trust_mult())))
+		# Tougher enemies are worth more, ones far below you barely count.
+		var gap := clampf(1.0 + (level - Game.level) * 0.12, 0.25, 1.6)
+		Game.add_xp(int(round(float(cfg["xp"]) * Game.trust_mult() * gap * (1.0 + level * 0.06))))
+		Rpg.enemy_down(kind, level, last_slot)
+		var drop := Rpg.roll_drop(kind, level)
+		if not drop.is_empty():
+			LootDrop.spawn(self, drop)
 		Game.bump("kos")
 		Comic.sfx(get_tree(), global_position + Vector3.UP * 2.4 * float(cfg["scale"]), "K.O.!" if kind != "boss" else "KNOCKOUT!", Color(1, 1, 1), 110 if kind != "boss" else 200)
 	died.emit(self)

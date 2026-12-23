@@ -34,6 +34,8 @@ func _run() -> void:
 	game.day_ends = false
 	game.district_seed = 12345
 	game.hero_file = "user://smoke_hero.json"
+	Rpg.file = "user://smoke_character.json"
+	Rpg.reset()
 	game.hero = {}
 	game.roll_build("fire")
 	game.set_movement("flight")
@@ -476,6 +478,123 @@ func _run() -> void:
 	hero.camera.current = true
 	game.reset_stats()
 	game.trust = 100.0
+
+	# MMO side: gear changes your numbers, loot drops and gets picked up.
+	Rpg.reset()
+	hero.refresh_stats()
+	var gear_hp0: float = hero.max_hp
+	var gear_dm0: float = hero.damage_mult()
+	Rpg.give_item(Rpg.make_item(5, "epic", "suit"))
+	Rpg.give_item(Rpg.make_item(5, "rare", "gloves"))
+	check(Rpg.equip_best() == 2 and Rpg.bag.is_empty(), "wearing the best gear empties the bag")
+	check(hero.max_hp > gear_hp0 and hero.damage_mult() > gear_dm0, "gear makes you stronger (hp %d to %d)" % [gear_hp0, hero.max_hp])
+	Rpg.add_clout(100000)
+	var suit_hp: float = Rpg.gear["suit"]["stats"]["health"]
+	check(Rpg.upgrade("suit") and float(Rpg.gear["suit"]["stats"]["health"]) > suit_hp, "Clout upgrades gear")
+	Rpg.give_item(Rpg.make_item(1, "common", "suit"))
+	check(Rpg.sell_junk() > 0 and Rpg.bag.is_empty(), "junk sells")
+	var crate := LootDrop.spawn(hero, Rpg.make_item(3, "rare"))
+	check(crate != null, "loot drops in the world")
+	await _frames(150)
+	check(Rpg.bag.size() == 1, "loot flies to a hero standing near it")
+	var counts := {}
+	for k in 4000:
+		var rr: String = Rpg.roll_rarity()
+		counts[rr] = int(counts.get(rr, 0)) + 1
+	check(counts.get("common", 0) > counts.get("uncommon", 0) and counts.get("uncommon", 0) > counts.get("rare", 0) and counts.get("rare", 0) > counts.get("epic", 0) and counts.get("legendary", 0) > 0, "rarer loot is rarer (%s)" % str(counts))
+
+	# Powers rank up by use.
+	Rpg.train_power("fire", 0, 500.0)
+	check(Rpg.power_rank("fire", 0) == Rpg.MAX_RANK and Rpg.power_rank("fire", 1) == 1, "a power you use ranks up on its own")
+	check(Rpg.rank_damage("fire", 0) > 1.4, "ranks add damage")
+
+	# Contacts and missions.
+	check(main.life.contacts.size() == 2, "two contacts live in the district")
+	var dot: Contact = main.life.contacts[0]
+	check(dot.global_position.distance_to(district.hero_spawn) < 16.0, "a contact is near where you start")
+	hero.global_position = dot.global_position + Vector3(1.5, 0.3, 0)
+	hero.velocity = Vector3.ZERO
+	await _frames(3)
+	check(main.life.nearest_contact() == dot, "walking up to a contact lets you talk")
+	main.hud._open_sheet()
+	main.hud.sheet.open_contact(dot)
+	await get_tree().process_frame
+	check(main.hud.sheet.visible and get_tree().paused, "talking opens the mission window")
+	main.hud.sheet.close()
+	check(not get_tree().paused, "closing it resumes the game")
+	for t in ["gear", "powers", "missions"]:
+		main.hud.sheet.open(t)
+	main.hud.sheet.close()
+	var story: Array = Rpg.offers_for("Dottie Marlowe").filter(func(o: Dictionary) -> bool: return o["story"])
+	check(story.size() == 1, "the story starts with Dottie")
+	Rpg.accept(story[0])
+	check(Rpg.missions.size() == 1 and Rpg.offers_for("Dottie Marlowe").filter(func(o: Dictionary) -> bool: return o["story"]).is_empty(), "accepting moves it to your log")
+	var lv0: int = game.level
+	for k in 6:
+		Rpg.enemy_down("thug", 1, 0)
+	check(Rpg.missions.is_empty() and Rpg.story_done.has("s1") and game.level > lv0, "finishing the story mission pays out (level %d)" % game.level)
+	for tm in Rpg.TEMPLATES:
+		var made: Dictionary = Rpg._from_template(tm, "Salty Pete")
+		check(not "%" in made["text"] and int(made["count"]) > 0, "job reads well: %s" % made["text"])
+	for ch in Rpg.STORY:
+		var mk: Dictionary = Rpg._from_chapter(ch)
+		var found := false
+		for c in Rpg.CONTACTS[ch["style"]]:
+			found = found or c[0] == ch["contact"]
+		check(found and not "%" in mk["text"], "story chapter %s has a real contact" % ch["id"])
+
+	# Other heroes: team up, and they fight.
+	check(main.life.heroes.size() == CityLife.HEROES, "other heroes patrol the city")
+	for k in 4:
+		main.life.toggle_team(main.life.heroes[k])
+	check(main.life.team.size() == CityLife.TEAM_MAX, "a team holds three heroes plus you")
+	hero.global_position = district.hero_spawn
+	hero.velocity = Vector3.ZERO
+	await _frames(120)
+	var close := 0
+	for al in main.life.team:
+		if al.global_position.distance_to(hero.global_position) < 20.0:
+			close += 1
+	check(close == 3, "teammates stay with you (%d of 3)" % close)
+	var punchbag := Enemy.new()
+	punchbag.setup("brute", hero, district, 1.0, 4)
+	main.add_child(punchbag)
+	punchbag.global_position = hero.global_position + Vector3(6, 0.3, 0)
+	var bag_hp: float = punchbag.hp
+	check(punchbag.level == 4 and punchbag.max_hp > 300.0, "higher-level enemies are tougher (%d hp)" % punchbag.max_hp)
+	hero.set_target(punchbag)
+	hero._since_attack = 0.0
+	var owed0: int = game.owed
+	await _frames(300)
+	check(not is_instance_valid(punchbag) or punchbag.dead or punchbag.hp < bag_hp - 20.0, "teammates attack your target (%s)" % (str(int(punchbag.hp)) if is_instance_valid(punchbag) else "down"))
+	check(game.owed == owed0, "teammates never add to your bill")
+	if is_instance_valid(punchbag) and not punchbag.dead:
+		punchbag.take_hit({"damage": 99999.0})
+	hero.global_position = district.hero_spawn + Vector3(0, 90, 0)
+	hero.velocity = Vector3.ZERO
+	await _frames(90)
+	for al in main.life.team.duplicate():
+		main.life.toggle_team(al)
+	check(main.life.team.is_empty() and get_tree().get_nodes_in_group("teammates").is_empty(), "heroes leave the team")
+	hero.global_position = district.hero_spawn
+	hero.velocity = Vector3.ZERO
+
+	# Your character survives closing the game.
+	Rpg.add_clout(77)
+	var keep := [game.level, game.xp, Rpg.clout, Rpg.gear["suit"]["name"], Rpg.power_rank("fire", 0), Rpg.missions_finished]
+	Rpg.save_character(true)
+	Rpg.reset()
+	check(game.level == 1 and Rpg.gear.is_empty(), "a reset character is empty")
+	Rpg.load_character()
+	check([game.level, game.xp, Rpg.clout, Rpg.gear["suit"]["name"], Rpg.power_rank("fire", 0), Rpg.missions_finished] == keep, "level, Clout, gear, ranks and missions load back (%s)" % str(keep))
+	check(Rpg.is_upgrade(Rpg.make_item(40, "legendary", "suit")), "loaded gear still compares")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(Rpg.file))
+	for lvl in [1, 10, 60]:
+		for st in Island.LEVELS:
+			var rg := Island.level_range(st)
+			var el := Island.enemy_level(st, lvl)
+			if el < rg.x or el > rg.y:
+				check(false, "enemy level in range")
 
 	# Character creator: edit a hero, save it, and the game plays as that hero.
 	var creator: Node = load("res://scenes/creator.tscn").instantiate()
