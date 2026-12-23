@@ -12,7 +12,7 @@ const PORT := 24642
 const BEACON_PORT := 24643
 const MAX_PLAYERS := 8
 ## Players must run the same version.
-const VERSION := 3
+const VERSION := 4
 
 var active := false
 var hosting := false
@@ -219,6 +219,9 @@ func _hello(version: int, info: Dictionary) -> void:
 	lobby_changed.emit()
 	_place_remotes()
 	if not world.is_empty():
+		# They start in the part of town you're in.
+		if main and is_instance_valid(main):
+			world["style"] = main.district.style_id
 		_load_city.rpc_id(id, world)
 
 
@@ -248,7 +251,7 @@ func enter(m: Node) -> void:
 		return
 	if hosting:
 		_ready_peers = {}
-		world = {"seed": Game.district_seed, "style": Game.district_style}
+		world = {"seed": Game.district_seed, "style": m.district.style_id}
 		players[1] = _me()
 		for e in get_tree().get_nodes_in_group("enemies"):
 			register(e)
@@ -303,23 +306,20 @@ func _loaded() -> void:
 		return
 	var id := multiplayer.get_remote_sender_id()
 	_ready_peers[id] = true
-	var d: District = main.district
-	var floors: Array = []
-	for bi in d.buildings.size():
-		var b := d.buildings[bi]
-		for f in b.floors:
-			if f.state > 0:
-				floors.append([bi, f.index, f.hp / f.max_hp])
-	var gone: Array = []
-	for i in d.cars.size():
-		var c: Variant = d.cars[i]
-		if not is_instance_valid(c) or c.is_wreck or c.cleared:
-			gone.append([i, not is_instance_valid(c) or c.cleared])
-	var broken: Array = []
-	for i in d.props.size():
-		if d.props[i].broken:
-			broken.append(i)
-	_catch_up.rpc_id(id, floors, gone, broken, [main.hud._event_title.text, main.director.stage])
+	# The whole island: what's built here now, and what we remember of the rest.
+	var city: City = main.city
+	for sid in City.ORDER:
+		if city.districts.has(sid):
+			_catch_up.rpc_id(id, sid, city.write_down(city.districts[sid], false))
+		elif city.ledger.has(sid):
+			var note: Dictionary = (city.ledger[sid] as Dictionary).duplicate(true)
+			for kind in [["floors", 3], ["cars", 2], ["props", 1], ["holes", 2]]:
+				for r in note.get(kind[0], []):
+					r[kind[1]] = []
+			for r in note.get("floors", []):
+				r[4] = false
+			_catch_up.rpc_id(id, sid, note)
+	_catch_up_stage.rpc_id(id, main.hud._event_title.text, main.director.stage)
 	for k in enemies:
 		var e: Enemy = enemies[k]
 		if is_instance_valid(e) and not e.dead:
@@ -330,37 +330,40 @@ func _loaded() -> void:
 
 
 @rpc("authority", "reliable")
-func _catch_up(floors: Array, gone: Array, broken: Array, stage: Array) -> void:
-	if main == null:
+func _catch_up(id: String, note: Dictionary) -> void:
+	if main == null or not City.ORDER.has(id):
 		return
-	applying = true
-	var d: District = main.district
-	for r in floors:
-		var b := d.buildings[int(r[0])]
-		if float(r[2]) <= 0.0:
-			b.ruin_from(int(r[1]))
-		elif b.floors[int(r[1])].state < 3:
-			var f := b.floors[int(r[1])]
-			b._drop_proxy()
-			f.apply_hp(f.max_hp * float(r[2]))
-			f.crumble_to_hp(f.global_position + Vector3(0, 0, f.size.z * 0.5), null, 1)
-	for r in gone:
-		if int(r[0]) < _cars0(d) and is_instance_valid(d.cars[int(r[0])]):
-			var c := d.cars[int(r[0])]
-			if bool(r[1]):
-				c.clear_wreck()
-			else:
-				c._wreck()
-	for i in broken:
-		var p := d.props[int(i)]
-		p._break(p.global_position + Vector3.LEFT, Vector3.ZERO)
-	applying = false
-	main.director.stage_changed.emit(str(stage[1]), str(stage[0]), "")
+	var city: City = main.city
+	if city.districts.has(id):
+		city._replay(city.districts[id], note)
+	else:
+		city.ledger[id] = note
 
 
-## Parked cars are the same on every machine; moving traffic (added later) isn't.
-func _cars0(d: District) -> int:
-	return d.parked
+@rpc("authority", "reliable")
+func _catch_up_stage(title: String, stage_now: String) -> void:
+	if main:
+		main.director.stage_changed.emit(stage_now, title, "")
+
+
+## Parked cars, street furniture and buildings are the same on every machine, so we name
+## them by district and number. (-1, -1) for anything only we have, like moving traffic.
+func _ref(n: Node3D) -> Vector2i:
+	var d := City.at(n.global_position)
+	for q in [d] + City.built():
+		var i: int = q.buildings.find(n) if n is Building else (q.cars.find(n) if n is Car else q.props.find(n))
+		if i >= 0:
+			return Vector2i(City.ORDER.find(q.style_id), i) if not n is Car or i < q.parked else Vector2i(-1, -1)
+	return Vector2i(-1, -1)
+
+
+func _find(r: Vector2i, cars: bool) -> Node3D:
+	if r.x < 0 or r.x >= City.ORDER.size() or r.y < 0 or not main.city.districts.has(City.ORDER[r.x]):
+		return null
+	var d: District = main.city.districts[City.ORDER[r.x]]
+	if cars:
+		return d.cars[r.y] if r.y < d.parked and is_instance_valid(d.cars[r.y]) else null
+	return d.props[r.y] if r.y < d.props.size() else null
 
 
 func _place_remotes() -> void:
@@ -677,28 +680,26 @@ func _titan_state(pos: Vector3, yaw: float, speed: float, left: float, who: int)
 func titan_does(t: ReptileTitan, what: String, sweep: float, prey: Node3D) -> void:
 	if not hosting or multiplayer.get_peers().is_empty():
 		return
-	var ref := 0
+	var ref := Vector2i(-1, -1)
 	if what == "grab_car" and prey is Car:
-		var i: int = main.district.cars.find(prey)
-		ref = i if i < _cars0(main.district) else -1
+		ref = _ref(prey)
 	elif what == "snatch" and prey is Enemy:
-		ref = (prey as Enemy).net_id
+		ref.y = (prey as Enemy).net_id
 	_titan_act.rpc(what, sweep, ref)
 
 
 @rpc("authority", "reliable")
-func _titan_act(what: String, sweep: float, ref: int) -> void:
+func _titan_act(what: String, sweep: float, ref: Vector2i) -> void:
 	var t := _titan() as ReptileTitan
 	if t == null or not t.puppet:
 		return
 	var prey: Node3D = null
 	if what == "grab_car":
-		if ref >= 0 and ref < _cars0(main.district) and is_instance_valid(main.district.cars[ref]):
-			prey = main.district.cars[ref]
-		else:
+		prey = _find(ref, true)
+		if prey == null:
 			prey = t._nearest_car(40.0)
 	elif what == "snatch":
-		var e: Variant = enemies.get(ref) if ref > 0 else null
+		var e: Variant = enemies.get(ref.y) if ref.y > 0 else null
 		if is_instance_valid(e):
 			prey = e
 		else:
@@ -785,17 +786,11 @@ func _my_nemesis(nm: String) -> Dictionary:
 
 ## The nemesis got a friend: their machine puts it on their bill.
 func bill(peer: int, e: Nemesis, amount: int, trust: float, what: String, at: Vector3, on: Object) -> void:
-	var ref := [0, -1]
-	if on is Car:
-		var i: int = main.district.cars.find(on)
-		ref = [1, i if i < _cars0(main.district) else -1]
-	elif on is Prop:
-		ref = [2, main.district.props.find(on)]
-	_bill.rpc_id(peer, e.net_id, amount, trust, what, at, ref[0], ref[1])
+	_bill.rpc_id(peer, e.net_id, amount, trust, what, at, on is Car, _ref(on) if on is Car or on is Prop else Vector2i(-1, -1))
 
 
 @rpc("authority", "reliable")
-func _bill(id: int, amount: int, trust: float, what: String, at: Vector3, sort: int, i: int) -> void:
+func _bill(id: int, amount: int, trust: float, what: String, at: Vector3, car: bool, ref: Vector2i) -> void:
 	var e: Variant = enemies.get(id)
 	if main == null or not is_instance_valid(e) or not e is Nemesis:
 		return
@@ -805,11 +800,7 @@ func _bill(id: int, amount: int, trust: float, what: String, at: Vector3, sort: 
 			n.pin_invoice(at)
 		return
 	Comic.sfx(get_tree(), at + Vector3.UP * 3.2, "LOOK WHAT YOU DID!", Color(1.0, 0.6, 0.9), 110)
-	var on: Node3D = null
-	if sort == 1 and i >= 0 and i < _cars0(main.district):
-		on = main.district.cars[i] if is_instance_valid(main.district.cars[i]) else null
-	elif sort == 2 and i >= 0 and i < main.district.props.size():
-		on = main.district.props[i]
+	var on := _find(ref, car)
 	var owed0 := Game.owed
 	Game.cause_damage(amount, trust, at, "framed", on)
 	if on:
@@ -918,82 +909,46 @@ func _tell() -> bool:
 
 func floor_hit(b: Building, i: int, dmg: float, point: Vector3) -> void:
 	if _tell():
-		var bi: int = main.district.buildings.find(b)
-		if bi >= 0:
-			var k := Vector2i(bi, i)
+		var r := _ref(b)
+		if r.x >= 0:
+			var k := Vector3i(r.x, r.y, i)
 			_floors[k] = [float((_floors.get(k, [0.0]) as Array)[0]) + dmg, point]
 
 
 func _flush_floors() -> void:
 	if not _floors.is_empty() and _tell():
 		for k in _floors:
-			_floor_hit.rpc(k.x, k.y, _floors[k][0], _floors[k][1])
+			_change.rpc(k.x, ["hit", k.y, k.z, _floors[k][0], _floors[k][1]])
 	_floors.clear()
 
 
+## Something broke or got fixed on a friend's screen.
 @rpc("any_peer", "reliable")
-func _floor_hit(bi: int, i: int, dmg: float, point: Vector3) -> void:
-	if main == null or bi < 0 or bi >= main.district.buildings.size():
+func _change(where: int, what: Array) -> void:
+	if main == null or not is_instance_valid(main) or where < 0 or where >= City.ORDER.size() or what.size() < 2:
 		return
-	var b: Building = main.district.buildings[bi]
-	if i < 0 or i >= b.floors.size():
-		return
-	applying = true
-	b.damage_floor(i, dmg / Building.TOUGH, point, false)
-	applying = false
+	main.city.hear(City.ORDER[where], what)
 
 
 func repaired(b: Building) -> void:
 	if _tell():
 		_flush_floors()
-		_repaired.rpc(main.district.buildings.find(b))
-
-
-@rpc("any_peer", "reliable")
-func _repaired(bi: int) -> void:
-	if main == null or bi < 0 or bi >= main.district.buildings.size():
-		return
-	applying = true
-	main.district.buildings[bi].repair_step()
-	applying = false
+		var r := _ref(b)
+		_change.rpc(r.x, ["fix", r.y])
 
 
 func car_changed(c: Car, cleared: bool) -> void:
 	if _tell():
-		var i: int = main.district.cars.find(c)
-		if i >= 0 and i < _cars0(main.district):
-			_car.rpc(i, cleared)
-
-
-@rpc("any_peer", "reliable")
-func _car(i: int, cleared: bool) -> void:
-	if main == null or i < 0 or i >= _cars0(main.district) or not is_instance_valid(main.district.cars[i]):
-		return
-	var c: Car = main.district.cars[i]
-	applying = true
-	if cleared and not c.cleared:
-		c.clear_wreck()
-	elif not cleared and not c.is_wreck:
-		c._wreck()
-	applying = false
+		var r := _ref(c)
+		if r.x >= 0:
+			_change.rpc(r.x, ["car", r.y, cleared])
 
 
 func prop_changed(p: Prop) -> void:
 	if _tell():
-		_prop.rpc(main.district.props.find(p), p.broken)
-
-
-@rpc("any_peer", "reliable")
-func _prop(i: int, broken: bool) -> void:
-	if main == null or i < 0 or i >= main.district.props.size():
-		return
-	var p: Prop = main.district.props[i]
-	applying = true
-	if broken and not p.broken:
-		p._break(p.global_position + Vector3.LEFT, Vector3.ZERO)
-	elif not broken:
-		p.restore()
-	applying = false
+		var r := _ref(p)
+		if r.x >= 0:
+			_change.rpc(r.x, ["prop", r.y, p.broken])
 
 
 func crater(at: Vector3, r: float) -> void:
@@ -1018,7 +973,7 @@ func crater_filled(at: Vector3) -> void:
 func _filled(at: Vector3) -> void:
 	if main:
 		applying = true
-		for c in main.district.craters:
+		for c in City.at(at).craters:
 			if is_instance_valid(c) and not c.fixed and c.global_position.distance_to(at) < 1.0:
 				c.fill()
 		applying = false

@@ -606,6 +606,9 @@ func on_death() -> void:
 
 
 func _keep_in_city() -> void:
+	if City.now:
+		global_position = City.on_island(global_position, 10.0)
+		return
 	if district == null:
 		return
 	var w := District.COLS * (District.BLOCK + District.STREET) * 0.5 + 10.0

@@ -109,7 +109,7 @@ func _fix(job: Dictionary) -> void:
 			if is_instance_valid(node):
 				(node as Car).clear_wreck()
 		"cleanup":
-			for p in district.broken_props(int(node)):
+			for p in CityJobs.broken_on(int(node)):
 				p.restore()
 		"help", "rescue":
 			if is_instance_valid(node):

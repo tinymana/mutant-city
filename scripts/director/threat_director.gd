@@ -56,6 +56,9 @@ var _victim: Civilian
 var crews: Array = []
 var _crew_t := 5.0
 var _crew_check := 1.0
+## Just crossed into a new district: its crews turn up quickly.
+var _settling := 0.0
+var _lonely := 0.0
 
 
 func _ready() -> void:
@@ -77,12 +80,14 @@ func start() -> void:
 
 func _process(delta: float) -> void:
 	_crew_t -= delta
+	_settling = maxf(0.0, _settling - delta)
+	_walked_away(delta)
 	_crew_check -= delta
 	if _crew_check <= 0.0:
 		_crew_check = 1.0
 		_retire_crews()
 	if _crew_t <= 0.0:
-		_crew_t = 20.0
+		_crew_t = 20.0 if _settling <= 0.0 else 0.8
 		_refresh_crews()
 	match stage:
 		"patrol":
@@ -155,6 +160,7 @@ func begin_event(kind: String) -> void:
 	elif kind == "boss":
 		e[0] = String(g["units"]["boss"]).to_upper()
 		e[1] = "%s's boss is in town" % g["name"]
+	_lonely = 0.0
 	event_kind = kind
 	stage = kind if kind in ["boss", "nemesis"] else "event"
 	_since_nemesis = 0 if kind == "nemesis" else _since_nemesis + 1
@@ -249,7 +255,7 @@ func _end_event(won: bool) -> void:
 			_victim.rescue()
 	else:
 		threat = minf(100.0, threat + 12.0)
-		caption.emit("Too slow… the muggers got away.")
+		caption.emit("Too slow… they got away.")
 		stage_changed.emit("cleanup", "THEY GOT AWAY", "The city noticed")
 		for en in _alive.duplicate():
 			if is_instance_valid(en):
@@ -400,8 +406,83 @@ func spawn_crew() -> void:
 ## Beaten crews are replaced (a little later) somewhere else in the district.
 func _refresh_crews() -> void:
 	_retire_crews()
-	if crews.size() < _crew_target() and stage == "patrol":
+	if _crews_here() < _crew_target() and stage == "patrol":
 		spawn_crew()
+
+
+func _crews_here() -> int:
+	var n := 0
+	for c in crews:
+		for e in c:
+			if is_instance_valid(e) and not e.dead:
+				if City.gap(e.global_position, district.style_id) <= 0.0:
+					n += 1
+				break
+	return n
+
+
+## Crews you've left well behind stop existing. They won't mind.
+func settle() -> void:
+	_settling = 7.0
+	_crew_t = 0.3
+	_thin(func(p: Vector3) -> bool: return City.gap(p, district.style_id) > 60.0)
+
+
+func move_out(d: District) -> void:
+	_thin(func(p: Vector3) -> bool: return City.gap(p, d.style_id) <= 0.0)
+	if is_instance_valid(_victim) and d.is_ancestor_of(_victim):
+		_victim = null
+
+
+func _thin(gone: Callable) -> void:
+	var stay: Array = []
+	for c in crews:
+		var at := Vector3.INF
+		for e in c:
+			if is_instance_valid(e) and not e.dead:
+				at = (e as Node3D).global_position
+				break
+		if at != Vector3.INF and gone.call(at) and _closest_hero(at) > 50.0:
+			for e in c:
+				if is_instance_valid(e) and not e.dead:
+					e.queue_free()
+		else:
+			stay.append(c)
+	crews = stay
+
+
+func _closest_hero(p: Vector3) -> float:
+	var best := INF
+	for h in get_tree().get_nodes_in_group("heroes"):
+		if h is Hero:
+			best = minf(best, (h as Hero).global_position.distance_to(p))
+	return best
+
+
+## An event is still going on in this district.
+func holds(d: District) -> bool:
+	if stage in ["event", "boss", "nemesis"] and City.gap(_hot_spot, d.style_id) <= 0.0:
+		return true
+	return stage == "titan" and is_instance_valid(titan) and City.gap(titan.global_position, d.style_id) <= 20.0
+
+
+## You flew off in the middle of it. They'll finish without you.
+func _walked_away(delta: float) -> void:
+	var spot := event_position()
+	if not stage in ["event", "boss", "nemesis"] or spot == Vector3.ZERO or _closest_hero(spot) < 260.0:
+		_lonely = 0.0
+		return
+	_lonely += delta
+	if _lonely < 12.0:
+		return
+	_lonely = 0.0
+	if stage == "nemesis":
+		if is_instance_valid(nemesis) and not nemesis.dead:
+			_nemesis_escapes()
+		return
+	_queue.clear()
+	boss = null
+	_end_event(false)
 
 
 ## Drops beaten crews from the list (and tells missions about them).

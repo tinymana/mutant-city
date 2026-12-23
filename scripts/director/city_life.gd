@@ -28,7 +28,6 @@ var _mark_t := 1.0
 
 
 func start() -> void:
-	_place_contacts()
 	var rng := RandomNumberGenerator.new()
 	rng.randomize()
 	var names := AllyHero.NAMES.duplicate()
@@ -47,7 +46,33 @@ func start() -> void:
 		heroes.append(a)
 
 
-func _place_contacts() -> void:
+## Contacts live in their own district.
+func move_in(d: District) -> void:
+	_place_contacts(d)
+
+
+func move_out(d: District) -> void:
+	contacts.assign(contacts.filter(func(c: Variant) -> bool: return is_instance_valid(c) and not d.is_ancestor_of(c)))
+	if door and d.is_ancestor_of(door):
+		# The job moves to a door near you.
+		door = null
+		_door_for = ""
+	for a in heroes:
+		if a.district == d:
+			a.district = district
+
+
+## Other heroes work the whole city: the ones you left behind turn up where you are.
+func settle(d: District) -> void:
+	for a in heroes:
+		a.district = d
+		if not a.teamed and a.global_position.distance_to(hero.global_position) > 160.0:
+			var p := d.random_street_point()
+			if p.distance_to(hero.global_position) > 60.0:
+				a.global_position = p + Vector3.UP * 0.6
+
+
+func _place_contacts(district: District) -> void:
 	var list: Array = Rpg.CONTACTS.get(district.style_id, [])
 	var spots: Array[Vector3] = []
 	var base := district.hero_spawn

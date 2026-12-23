@@ -75,6 +75,7 @@ func _physics_process(delta: float) -> void:
 
 func _finish(point: Vector3, collider: Object) -> void:
 	set_physics_process(false)
-	if on_hit.is_valid():
+	# Whoever threw it may be gone by the time it lands.
+	if on_hit.is_valid() and is_instance_valid(on_hit.get_object()):
 		on_hit.call(point, collider)
 	queue_free()

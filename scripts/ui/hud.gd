@@ -49,6 +49,7 @@ var _missions: VBoxContainer
 var _mission_box: PanelContainer
 var _feed: VBoxContainer
 var _party: VBoxContainer
+var _strip: IslandStrip
 var _hint_box: PanelContainer
 var _hint: Label
 var _day_bar: ProgressBar
@@ -93,6 +94,10 @@ func _ready() -> void:
 	_build_missions(root)
 	_build_feed(root)
 	_build_party(root)
+	_strip = IslandStrip.new()
+	_strip.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	_strip.position = Vector2(28, -486)
+	root.add_child(_strip)
 	_build_hint(root)
 	sheet = HeroSheet.new()
 	root.add_child(sheet)
@@ -139,6 +144,7 @@ func bind(m: Node) -> void:
 	Game.covered.connect(func(amount: int, what: String, pos: Vector3) -> void:
 		wreck.add(amount, what)
 		Comic.sfx(get_tree(), pos + Vector3.UP * 2.5, "COVERED!", Color(0.6, 0.88, 1.0), 64))
+	_strip.main = m
 	m.life.site_opened.connect(_on_site_opened)
 	m.life.site_closed.connect(_on_site_closed)
 	_update_pickups()
@@ -473,6 +479,15 @@ func _on_site_opened(st: JobSite) -> void:
 			show_caption("Broke %s of a %s deposit. No pay for this one.%s" % [Game.money(r["spent"]), Game.money(r["deposit"]), " The extra goes on your City Debt." if r["over"] > 0 else ""], 8.0)
 			return
 		show_caption("Broke %s of a %s deposit. %s" % [Game.money(r["spent"]), Game.money(r["deposit"]), "The extra goes on your City Debt." if r["over"] > 0 else "The rest is your bonus."], 8.0))
+
+
+## Crossing into another district.
+func welcome(d: District) -> void:
+	var lv := Island.level_range(d.style_id)
+	_pop(d.district_name.to_upper())
+	show_caption("%s Villains here are level %d to %d." % [d.style["blurb"], lv.x, lv.y], 7.0)
+	if main.director.stage == "patrol":
+		_event_title.text = "PATROL · " + d.district_name.to_upper()
 
 
 func _on_site_closed() -> void:

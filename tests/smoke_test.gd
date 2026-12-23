@@ -9,10 +9,15 @@ var _failed := 0
 
 
 func _ready() -> void:
-	get_tree().create_timer(420.0, true, false, true).timeout.connect(func() -> void:
+	get_tree().create_timer(560.0, true, false, true).timeout.connect(func() -> void:
 		printerr("FAIL: smoke test timed out")
 		get_tree().quit(99))
 	_run.call_deferred()
+
+
+func check_quiet(ok: bool) -> void:
+	if not ok:
+		check(false, "stayed in the air")
 
 
 func _frames(n: int) -> void:
@@ -139,7 +144,7 @@ func _run() -> void:
 			await get_tree().physics_frame
 		check(director.stage == "cleanup", "beating the %s clears it (%s)" % [kind, director.stage])
 		director._stage_t = 0.0
-		await _frames(3)
+		await _frames(12)
 		check(director.stage == "patrol", "then it's back to patrol")
 	check(int(game.stats["kos"]) >= 10, "enemies knocked out (%d)" % int(game.stats["kos"]))
 	var threat_before := director.threat
@@ -174,7 +179,7 @@ func _run() -> void:
 	check(int(game.stats["xp"]) > xp_before, "repair work earns XP")
 	repair.scan()
 	for j in repair.jobs.duplicate():
-		if j["type"] == "cleanup" and int(j["node"]) == prop.block:
+		if j["type"] == "cleanup" and int(j["node"]) == CityJobs.block_code(district, prop.block):
 			hero.global_position = j["pos"] + Vector3.UP * 0.5
 			Input.action_press("interact")
 			await _frames(260)
@@ -326,6 +331,10 @@ func _run() -> void:
 			standing.append(bb)
 	var mine: Building = standing[0]
 	var theirs: Building = standing[1]
+	# Nobody underneath: this is about buildings.
+	for cz in district.civilians.duplicate():
+		if is_instance_valid(cz) and cz.global_position.distance_to(mine.global_position) < 45.0:
+			cz.global_position += Vector3(0, 0, 60.0 if cz.global_position.z < 0.0 else -60.0)
 	mine.damage_floor(0, 99999.0, mine.global_position, true)
 	await _frames(30)
 	check(game.trust < 100.0 and game.owed > 0, "knocking a building down costs trust (%d%%, owe %s)" % [int(game.trust), game.money(game.owed)])
@@ -511,7 +520,7 @@ func _run() -> void:
 	check(Rpg.rank_damage("fire", 0) > 1.4, "ranks add damage")
 
 	# Contacts and missions.
-	check(main.life.contacts.size() == 2, "two contacts live in the district")
+	check(main.life.contacts.filter(func(cc: Contact) -> bool: return district.is_ancestor_of(cc)).size() == 2, "two contacts live in the district")
 	var dot: Contact = main.life.contacts[0]
 	check(dot.global_position.distance_to(district.hero_spawn) < 16.0, "a contact is near where you start")
 	hero.global_position = dot.global_position + Vector3(1.5, 0.3, 0)
@@ -986,6 +995,90 @@ func _run() -> void:
 	game.owed = 0
 	game.trust = 100.0
 	game.level = 5
+	hero.refresh_stats()
+
+	# The island: fly the length of it and back, breaking something on the way.
+	var city: City = main.city
+	check(city.active == district and district.style_id == "docks", "you start in the Docks")
+	for id in City.ORDER:
+		check(city.districts.has(id) or (city._ghosts[id] as Node3D).visible, "%s is on the horizon" % id)
+	director._clear_helpers()
+	director.stage = "patrol"
+	director._next_event = 9999.0
+	hero.downed = false
+	hero.max_hp = 999999.0
+	hero.hp = 999999.0
+	var scar_b: Building = district.buildings[3]
+	while scar_b.needs_repair():
+		scar_b.repair_step()
+	game.owed = 0
+	scar_b.damage_floor(0, 99999.0, scar_b.global_position, true, hero)
+	var bill: int = game.owed
+	var hole_c := district.cars.find(district.cars.filter(func(c: Variant) -> bool: return is_instance_valid(c) and not c.is_wreck and not c.cleared)[0])
+	(district.cars[hole_c] as Car).take_hit({"damage": 9999.0, "source": null})
+	await _frames(200)
+	bill = game.owed
+	var seen := {}
+	var worst := 0.0
+	var spots := {}
+	var frames_n := 0
+	hero._take_off(false)
+	for leg in [-1.0, 1.0]:
+		var goal := -440.0 if leg < 0.0 else City.origin_of("docks").z
+		var t0 := Time.get_ticks_usec()
+		while absf(hero.global_position.z - goal) > 4.0:
+			hero.velocity = Vector3(0, 0, leg * 45.0)
+			hero.global_position = Vector3(city.active.intersections[20].x, 45.0, hero.global_position.z + leg * minf(3.0, 45.0 * (Time.get_ticks_usec() - t0) / 1e6))
+			t0 = Time.get_ticks_usec()
+			var doing := "%s step %s, %d dying" % [city._making.style_id if city._making else "-", city._making._todo[0].get_method() if city._making and not city._making._todo.is_empty() else "-", city._dying.size()]
+			var had := city.districts.size()
+			await get_tree().process_frame
+			var ms := (Time.get_ticks_usec() - t0) / 1000.0
+			worst = maxf(worst, ms)
+			frames_n += 1
+			if ms > 60.0:
+				print("  slow frame %.0f ms: %s, built %d -> %d" % [ms, doing, had, city.districts.size()])
+			if not seen.has(city.active.style_id):
+				seen[city.active.style_id] = true
+				spots[city.active.style_id] = [main.district == city.active and director.district == city.active and main.jobs.district == city.active, city.active.done]
+			check_quiet(hero.global_position.y > 10.0)
+		if leg < 0.0:
+			check(seen.size() == 4 and spots.values().all(func(v: Array) -> bool: return v[0] and v[1]), "flying north crosses four districts, each finished when you arrive (%s)" % ", ".join(seen.keys()))
+			check(not city.districts.has("docks") and (city._ghosts["docks"] as Node3D).visible, "the Docks are packed away behind you")
+			city.hear("financial", ["hit", 5, 0, 99999.0, Vector3.ZERO])
+			city.hear("financial", ["fix", 5])
+			city.hear("financial", ["hit", 6, 0, 99999.0, Vector3.ZERO])
+			check(city.ledger["financial"]["later"].size() == 3, "what friends do far away is written down")
+			check(city.districts.size() <= 3, "only what's near you is built (%d)" % city.districts.size())
+			await _frames(150)
+			check(director._crews_here() > 0, "villains hang around up here too (%d crews)" % director._crews_here())
+			check(main.life.contacts.any(func(cc: Contact) -> bool: return city.active.is_ancestor_of(cc)), "and so do contacts")
+	print("  worst frame while flying: %.0f ms of %d frames" % [worst, frames_n])
+	await _frames(60)
+	var back: District = city.active
+	check(back.style_id == "docks" and back != district, "and back to a rebuilt Docks")
+	district = back
+	var again: Building = back.buildings[3]
+	var fin := city._load_now("financial")
+	check(fin.buildings[5].intact_floors() == 1 and fin.buildings[6].intact_floors() == 0, "and it's all there when you get to it (%d, %d)" % [fin.buildings[5].intact_floors(), fin.buildings[6].intact_floors()])
+	check(again.intact_floors() == 0, "what you knocked down is still down")
+	check((back.cars[hole_c] as Car).is_wreck, "the wreck is still in the street")
+	check(game.owed == bill and bill > 0, "the bill hasn't changed (%s)" % game.money(bill))
+	while again.needs_repair():
+		again.repair_step()
+	check(game.owed < bill, "fixing it still clears your debt for it (%s left)" % game.money(game.owed))
+	hero.flying = false
+	hero.global_position = Vector3(City.HALF.x + 12.0, 1.0, 25.0)
+	hero.velocity = Vector3.ZERO
+	await _frames(90)
+	check(hero.global_position.y > -2.0 and hero.global_position.y < -0.5, "you can fall in the river without falling out of the world (%.1f)" % hero.global_position.y)
+	hero.global_position = Vector3(0, 60, 700)
+	await _frames(20)
+	hero.global_position = back.hero_spawn
+	hero.velocity = Vector3.ZERO
+	await _frames(20)
+	game.owed = 0
+	game.trust = 100.0
 	hero.refresh_stats()
 
 	# Your character survives closing the game.

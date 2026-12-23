@@ -56,6 +56,47 @@ func _process(delta: float) -> void:
 
 ## Turns whatever is broken in the district into jobs, and drops jobs that are done.
 func scan() -> void:
+	for d in City.built():
+		_scan(d)
+	for j in jobs.duplicate():
+		if typeof(j["node"]) == TYPE_OBJECT and not is_instance_valid(j["node"]):
+			_remove(j)
+		elif j["type"] == "traffic" and Time.get_ticks_msec() - int(j.get("born", 0)) > 25000:
+			# Jams that sorted themselves out go away.
+			var tr := City.at(j["pos"]).traffic
+			var jam := tr.find_jam() if tr else Vector3.INF
+			if jam == Vector3.INF or jam.distance_to(j["pos"]) > 30.0:
+				_remove(j)
+	changed.emit()
+
+
+## A block, as one number: which district and which block in it.
+static func block_code(d: District, bi: int) -> int:
+	return City.ORDER.find(d.style_id) * 1000 + bi
+
+
+static func broken_on(code: int) -> Array[Prop]:
+	var id: String = City.ORDER[code / 1000]
+	var none: Array[Prop] = []
+	return (City.now.districts[id] as District).broken_props(code % 1000) if City.now and City.now.districts.has(id) else none
+
+
+## Work in a district that's being packed away waits there for you.
+func move_out(d: District) -> void:
+	for j in jobs.duplicate():
+		if City.gap(j["pos"], d.style_id) <= 0.0:
+			_remove(j)
+
+
+## New part of town: its own shelter line, and a fresh look round.
+func move_in() -> void:
+	for j in jobs.duplicate():
+		if j["type"] == "serve":
+			_remove(j)
+	_scan_t = 0.2
+
+
+func _scan(district: District) -> void:
 	for b in district.buildings:
 		var steps := 0
 		for f in b.floors:
@@ -75,9 +116,9 @@ func scan() -> void:
 			_add_job("clear", c, c.global_position, 1)
 	for bi in district.block_centers.size():
 		var broken := district.broken_props(bi)
-		var j := _job_for(bi, "cleanup")
+		var j := _job_for(block_code(district, bi), "cleanup")
 		if not broken.is_empty() and j.is_empty():
-			_add_job("cleanup", bi, broken[0].home_position(), clampi(int(ceil(broken.size() / 2.0)), 1, 5))
+			_add_job("cleanup", block_code(district, bi), broken[0].home_position(), clampi(int(ceil(broken.size() / 2.0)), 1, 5))
 		elif broken.is_empty() and not j.is_empty():
 			_remove(j)
 	for k in district.craters:
@@ -86,15 +127,6 @@ func scan() -> void:
 	for civ in district.civilians:
 		if is_instance_valid(civ) and civ.trapped and not civ.saved and _job_for(civ, "rescue").is_empty() and _job_for(civ, "help").is_empty():
 			_add_job("help" if civ.has_meta("blame") else "rescue", civ, civ.global_position, 1)
-	for j in jobs.duplicate():
-		if typeof(j["node"]) == TYPE_OBJECT and not is_instance_valid(j["node"]):
-			_remove(j)
-		elif j["type"] == "traffic" and Time.get_ticks_msec() - int(j.get("born", 0)) > 25000:
-			# Jams that sorted themselves out go away.
-			var jam := district.traffic.find_jam() if district.traffic else Vector3.INF
-			if jam == Vector3.INF or jam.distance_to(j["pos"]) > 30.0:
-				_remove(j)
-	changed.emit()
 
 
 ## Small things that need a hero: a hurt resident, a building fire, a line at the shelter,
@@ -205,7 +237,7 @@ func _remove(job: Dictionary) -> void:
 
 func _marker(pos: Vector3, type: String) -> Node3D:
 	var m := Node3D.new()
-	district.add_child(m)
+	get_parent().add_child(m)
 	m.global_position = pos
 	var color: Color = COLORS[type]
 	var beam := MeshInstance3D.new()
@@ -405,7 +437,7 @@ func _complete_step(job: Dictionary) -> void:
 			Game.bump("fires_out")
 			Comic.sfx(get_tree(), pos + Vector3.UP * 3.0, "FSSSSH!", Color(0.6, 0.85, 1.0), 110)
 		"cleanup":
-			var broken := district.broken_props(int(job["node"]))
+			var broken := broken_on(int(job["node"]))
 			var per := int(ceil(broken.size() / maxf(1.0, float(job["steps"]))))
 			for k in mini(per, broken.size()):
 				broken[k].restore()
@@ -413,8 +445,9 @@ func _complete_step(job: Dictionary) -> void:
 			Game.bump("props_fixed", mini(per, broken.size()))
 			Comic.sfx(get_tree(), pos + Vector3.UP * 2.0, "GOOD AS NEW!", Color(0.85, 0.6, 1.0), 90)
 		"traffic":
-			if district.traffic:
-				district.traffic.clear_jam(pos)
+			var tr := City.at(pos).traffic
+			if tr:
+				tr.clear_jam(pos)
 			xp = 10
 			Game.bump("jams_cleared")
 			Comic.sfx(get_tree(), pos + Vector3.UP * 3.0, ["BEEP BEEP!", "MOVE ALONG!", "TRAFFIC CLEARED!"].pick_random(), Color(0.4, 0.9, 1.0), 100)

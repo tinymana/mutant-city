@@ -12,7 +12,7 @@ signal changed
 var hospital_time := 95.0
 const PER_FLOOR := 3
 const NIGHT_CREWS := 0.35
-const GRID := "8x4"
+const GRID := "island"
 
 var district: District
 var hero: Hero
@@ -35,14 +35,51 @@ var visiting := false
 
 func start() -> void:
 	visiting = Net.client()
-	if not Net.client():
-		_restore()
-	_measure(true)
+	enter(district)
 	Game.collateral.connect(func(_a: int, what: String, pos: Vector3) -> void:
 		_heard = {"what": what, "pos": pos}
 		_heard_t = 0.0)
 	jobs.job_done.connect(func(type: String, _xp: int) -> void:
 		mood = minf(100.0, mood + (1.2 if type in ["rescue", "help", "fire"] else 0.6)))
+
+
+## How each district felt when you last saw it: {mood, hospital, tents}.
+var _felt := {}
+
+
+## You're in a new part of town: read the room.
+func enter(d: District) -> void:
+	district = d
+	var f: Dictionary = _felt.get(d.style_id, {})
+	mood = float(f.get("mood", 70.0))
+	hospital = int(f.get("hospital", 0))
+	_tents.assign((f.get("tents", []) as Array).filter(func(t: Variant) -> bool: return is_instance_valid(t)))
+	_measure(true)
+
+
+func leave() -> void:
+	if not visiting and Game.day_ends:
+		remember(district)
+	_felt[district.style_id] = {"mood": mood, "hospital": hospital, "tents": _tents.duplicate()}
+
+
+func move_out(d: District) -> void:
+	if not visiting and Game.day_ends:
+		remember(d)
+	if _felt.has(d.style_id):
+		_felt[d.style_id]["tents"] = []
+	for b in d.buildings:
+		_was_closed.erase(b)
+
+
+## Damage from earlier days, dogs and pigeons.
+func move_in(d: District) -> void:
+	if not Net.client() and not City.now.ledger.has(d.style_id):
+		_restore(d)
+	_animals(d)
+
+
+func _animals(district: District) -> void:
 	for i in 4:
 		var d := StreetDog.new()
 		district.add_child(d)
@@ -59,11 +96,11 @@ func start() -> void:
 
 # --- Remembering ------------------------------------------------------------------
 
-func _restore() -> void:
+func _restore(district: District) -> void:
 	var c: Dictionary = Rpg.city.get(district.style_id, {})
 	if c.is_empty() or int(c.get("seed", 0)) != Game.district_seed or str(c.get("grid", "")) != GRID:
 		return
-	mood = float(c.get("mood", 70.0))
+	_felt[district.style_id] = {"mood": float(c.get("mood", 70.0))}
 	var nights := maxi(0, int(Game.career.get("day", 0)) - int(c.get("day", 0)))
 	var fixed := 0
 	var ruins: Dictionary = c.get("ruins", {})
@@ -87,11 +124,11 @@ func _restore() -> void:
 				b.scar(f.index, int(h[1]), f.global_position + Vector3(f.size.x * 0.5, 0, 0))
 	if fixed > 0:
 		Rpg.feed.emit("City crews rebuilt %d floor%s overnight." % [fixed, "" if fixed == 1 else "s"], Color(0.6, 0.88, 1.0))
-	if not ruins.is_empty() and fixed == 0 and _ruined() > 0:
-		Rpg.feed.emit("The block is still the way you left it.", Color(1.0, 0.7, 0.5))
+	if not ruins.is_empty() and fixed == 0 and _ruined(district) > 0:
+		Rpg.feed.emit("%s is still the way you left it." % district.district_name, Color(1.0, 0.7, 0.5))
 
 
-func _ruined() -> int:
+func _ruined(district: District) -> int:
 	var n := 0
 	for b in district.buildings:
 		n += b.floors.size() - b.intact_floors()
@@ -99,10 +136,13 @@ func _ruined() -> int:
 
 
 ## Writes the state of the block into your save.
-func remember() -> void:
+func remember(d := district) -> void:
 	var ruins := {}
-	for i in district.buildings.size():
-		var b := district.buildings[i]
+	var shut: Array[String] = []
+	for i in d.buildings.size():
+		var b := d.buildings[i]
+		if b.shop and b.floors[0].state >= 2:
+			shut.append(b.shop.shop_name)
 		var from := b.floors.size()
 		var holes: Array = []
 		for f in b.floors:
@@ -112,14 +152,16 @@ func remember() -> void:
 				holes.append([f.index, int((1.0 - f.hp / f.max_hp) * 60.0)])
 		if from < b.floors.size() or not holes.is_empty():
 			ruins[str(i)] = [from, holes]
-	Rpg.city[district.style_id] = {"grid": GRID, "seed": Game.district_seed, "day": int(Game.career.get("day", 0)), "mood": mood, "ruins": ruins, "closed": closed.duplicate(), "displaced": displaced}
+	var feel: float = mood if d == district else float((_felt.get(d.style_id, {}) as Dictionary).get("mood", 70.0))
+	Rpg.city[d.style_id] = {"grid": GRID, "seed": Game.district_seed, "day": int(Game.career.get("day", 0)), "mood": feel, "ruins": ruins, "closed": shut, "displaced": displaced if d == district else 0}
 	Rpg._dirty = true
 
 
 func _exit_tree() -> void:
 	if district and is_instance_valid(district) and Game.day_ends and not _saved and not visiting:
 		_saved = true
-		remember()
+		for d in City.built():
+			remember(d)
 		Rpg.save_character()
 
 
@@ -229,18 +271,22 @@ func _ambulances() -> void:
 func _crowd() -> void:
 	var share := clampf(0.45 + mood / 125.0, 0.4, 1.0)
 	var i := 0
-	for c in district.civilians:
+	var people: Array = []
+	for d in City.built():
+		people.append_array(d.civilians)
+	for c in people:
 		i += 1
 		if not is_instance_valid(c) or c.trapped or c.saved or c.held or c.avatar.ragdolling:
 			continue
-		var far := c.global_position.distance_to(hero.global_position)
+		var far: float = c.global_position.distance_to(hero.global_position)
 		var out := float(i % 20) / 20.0 < share and far < 115.0
 		if c.visible != out and (far > 30.0):
 			c.visible = out
 			c.process_mode = Node.PROCESS_MODE_INHERIT if out else Node.PROCESS_MODE_DISABLED
 			c.collision_layer = Combat.CIVILIANS if out else 0
-	if district.traffic:
-		district.traffic.target_count = int(round(district.traffic.base_count * share))
+	for d in City.built():
+		if d.traffic:
+			d.traffic.target_count = int(round(d.traffic.base_count * share))
 
 
 ## Shops charge more when the block is hurting.

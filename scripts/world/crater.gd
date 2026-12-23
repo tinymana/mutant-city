@@ -7,7 +7,9 @@ var fixed := false
 
 
 static func make(district: District, at: Vector3, r: float, by_hero: bool) -> Crater:
-	if district == null or at.y > 0.9 or at.x > 2000.0 or absf(at.x) > district.half_size.x or absf(at.z) > district.half_size.y:
+	if City.now and at.x < 2000.0:
+		district = City.at(at)
+	if district == null or at.y > 0.9 or at.x > 2000.0 or absf(at.x) > district.half_size.x or absf(at.z - district.origin.z) > district.half_size.y:
 		return null
 	for c in district.craters:
 		if is_instance_valid(c) and c.global_position.distance_to(at) < c.radius + r * 0.5:

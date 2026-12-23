@@ -332,53 +332,112 @@ static func merged_material(outline := true) -> ShaderMaterial:
 	return m
 
 
+## The 24 corners of a box (each face its own four), worked out once.
+static var _cube_v := PackedVector3Array()
+static var _cube_n := PackedVector3Array()
+static var _cube_uv := PackedVector2Array()
+static var _cube_i := PackedInt32Array()
+## The same triangles for box after box, as long as anything has needed so far.
+static var _many_i := PackedInt32Array()
+## While a building goes up, its parts keep their raw numbers so the far-away version of it
+## can be put together without asking the graphics card for them back.
+static var keep_raw := false
+
+
+static func _cube() -> void:
+	var faces := [
+		[Vector3(1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, 1)],
+		[Vector3(-1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, -1)],
+		[Vector3(0, 1, 0), Vector3(0, 0, 1), Vector3(1, 0, 0)],
+		[Vector3(0, -1, 0), Vector3(0, 0, -1), Vector3(1, 0, 0)],
+		[Vector3(0, 0, 1), Vector3(0, 1, 0), Vector3(-1, 0, 0)],
+		[Vector3(0, 0, -1), Vector3(0, 1, 0), Vector3(1, 0, 0)],
+	]
+	for f in faces:
+		var n: Vector3 = f[0]
+		var u: Vector3 = f[1]
+		var v: Vector3 = f[2]
+		var at := _cube_v.size()
+		_cube_v.append_array([(n - u - v) * 0.5, (n - u + v) * 0.5, (n + u + v) * 0.5, (n + u - v) * 0.5])
+		_cube_n.append_array([n, n, n, n])
+		# Corner order of a face, as 0..1 across and up (upright faces have "up" as their u).
+		_cube_uv.append_array([Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)])
+		for k in ([0, 2, 1, 0, 3, 2] if n.dot(u.cross(v)) < 0.0 else [0, 1, 2, 0, 2, 3]):
+			_cube_i.append(at + k)
+
+
+## Triangles for this many boxes in a row.
+static func box_triangles(count: int) -> PackedInt32Array:
+	if _cube_v.is_empty():
+		_cube()
+	var have := _many_i.size() / 36
+	while have < count:
+		for k in 36:
+			_many_i.append(_cube_i[k] + have * 24)
+		have += 1
+	return _many_i.slice(0, count * 36)
+
+
+static func mesh_from(arrays: Array) -> ArrayMesh:
+	var am := ArrayMesh.new()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+	return am
+
+
 ## Builds many boxes as ONE mesh (one draw call), each with its own color, glow and ink
 ## outline. pieces: Array of {size: Vector3, pos: Vector3, color: Color, glow: float, rot: Vector3}.
 static func merged(parent: Node3D, pieces: Array, outline := true) -> MeshInstance3D:
 	if pieces.is_empty():
 		return null
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	# Corner order of a face, as 0..1 across and up (upright faces have "up" as their u).
-	var uvs := [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
-	st.set_custom_format(0, SurfaceTool.CUSTOM_RGBA_FLOAT)
-	for p in pieces:
-		var size: Vector3 = p["size"]
-		var basis := Basis.from_euler(p.get("rot", Vector3.ZERO))
-		var center: Vector3 = p["pos"]
-		var color: Color = p["color"]
-		var g := float(p.get("glow", 0.0))
-		var h := size * 0.5
-		var faces := [
-			[Vector3(1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, 1)],
-			[Vector3(-1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, -1)],
-			[Vector3(0, 1, 0), Vector3(0, 0, 1), Vector3(1, 0, 0)],
-			[Vector3(0, -1, 0), Vector3(0, 0, -1), Vector3(1, 0, 0)],
-			[Vector3(0, 0, 1), Vector3(0, 1, 0), Vector3(-1, 0, 0)],
-			[Vector3(0, 0, -1), Vector3(0, 1, 0), Vector3(1, 0, 0)],
-		]
-		for f in faces:
-			var n: Vector3 = f[0]
-			var u: Vector3 = f[1]
-			var v: Vector3 = f[2]
-			var c := n * h
-			var du := u * h
-			var dv := v * h
-			var quad := [c - du - dv, c - du + dv, c + du + dv, c + du - dv]
-			var order := [0, 1, 2, 0, 2, 3]
-			if n.dot(u.cross(v)) < 0.0:
-				order = [0, 2, 1, 0, 3, 2]
-			for k in order:
-				st.set_color(color.srgb_to_linear())
-				st.set_uv(uvs[k])
-				st.set_normal(basis * n)
-				st.set_custom(0, Color(center.x, center.y, center.z, g))
-				st.add_vertex(center + basis * quad[k])
+	var arrays := merged_arrays(pieces)
 	var mi := MeshInstance3D.new()
-	mi.mesh = st.commit()
+	mi.mesh = mesh_from(arrays)
 	mi.material_override = merged_material(outline)
+	if keep_raw:
+		mi.set_meta("raw", arrays)
 	parent.add_child(mi)
 	return mi
+
+
+static func merged_arrays(pieces: Array) -> Array:
+	var tris := box_triangles(pieces.size())
+	var vs := PackedVector3Array()
+	var ns := PackedVector3Array()
+	var uv := PackedVector2Array()
+	var cols := PackedColorArray()
+	var custom := PackedFloat32Array()
+	var tint := PackedColorArray()
+	tint.resize(24)
+	var row := PackedFloat32Array()
+	row.resize(96)
+	for p in pieces:
+		var center: Vector3 = p["pos"]
+		if p.has("rot"):
+			var basis := Basis.from_euler(p["rot"])
+			vs.append_array(Transform3D(basis * Basis.from_scale(p["size"]), center) * _cube_v)
+			ns.append_array(Transform3D(basis, Vector3.ZERO) * _cube_n)
+		else:
+			vs.append_array(Transform3D(Basis.from_scale(p["size"]), center) * _cube_v)
+			ns.append_array(_cube_n)
+		uv.append_array(_cube_uv)
+		tint.fill((p["color"] as Color).srgb_to_linear())
+		cols.append_array(tint)
+		var g := float(p.get("glow", 0.0))
+		for k in range(0, 96, 4):
+			row[k] = center.x
+			row[k + 1] = center.y
+			row[k + 2] = center.z
+			row[k + 3] = g
+		custom.append_array(row)
+	var out := []
+	out.resize(Mesh.ARRAY_MAX)
+	out[Mesh.ARRAY_VERTEX] = vs
+	out[Mesh.ARRAY_NORMAL] = ns
+	out[Mesh.ARRAY_TEX_UV] = uv
+	out[Mesh.ARRAY_COLOR] = cols
+	out[Mesh.ARRAY_CUSTOM0] = custom
+	out[Mesh.ARRAY_INDEX] = tris
+	return out
 
 
 ## Everything under a node stops drawing past a distance (small things nobody can see).

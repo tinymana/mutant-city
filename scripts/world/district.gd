@@ -2,8 +2,8 @@ class_name District
 extends Node3D
 ## Builds one procedurally generated district of the island: an 8 x 4 grid of city blocks
 ## with destructible buildings, parked cars, a plaza with a relief shelter, residents and a
-## skyline beyond. A style from Island.DISTRICTS sets the look (heights, facades, glass,
-## signage, trees, lanterns, the harbor, who lives there). Same seed, same district.
+## its own look. City joins the five of them into one island. A style from Island.DISTRICTS sets the look (heights, facades, glass,
+## signage, trees, lanterns, who lives there). Same seed, same district.
 
 signal floors_lost(count: int)
 
@@ -31,7 +31,6 @@ var total_floors := 0
 var district_name := "The Docks"
 var style_id := "docks"
 var style: Dictionary = {}
-var _far_mats := {}
 var plaza_index := 7
 ## Green blocks besides the main plaza.
 var _parks: Array = []
@@ -42,7 +41,28 @@ var craters: Array[Crater] = []
 var parked := 0
 
 
+## Where this district sits on the island. Everything inside is built around its own middle.
+var origin := Vector3.ZERO
+## Another district starts right north of us: they own the street in between.
+var shared_north := false
+## Everything is built, restored and safe to play in.
+var done := false
+var _todo: Array[Callable] = []
+var _seed := 0
+
+
+## Builds the whole district at once.
 func generate(seed_value: int, district_style := "docks") -> void:
+	begin(seed_value, district_style)
+	while step():
+		pass
+
+
+## Plans the district and lines up the work: hundreds of small steps, so the next district
+## can go up while you're flying toward it. Same seed, same district, however it's sliced.
+func begin(seed_value: int, district_style := "docks") -> void:
+	position = origin
+	_seed = seed_value
 	rng.seed = seed_value
 	style_id = district_style
 	style = Island.style(district_style)
@@ -50,7 +70,6 @@ func generate(seed_value: int, district_style := "docks") -> void:
 	var inner_w := COLS * BLOCK + (COLS - 1) * STREET
 	var inner_d := ROWS * BLOCK + (ROWS - 1) * STREET
 	half_size = Vector2(inner_w * 0.5 + STREET, inner_d * 0.5 + STREET)
-	_ground(inner_w, inner_d)
 	var street_x: Array[float] = []
 	var street_z: Array[float] = []
 	for i in COLS + 1:
@@ -59,9 +78,71 @@ func generate(seed_value: int, district_style := "docks") -> void:
 		street_z.append(-inner_d * 0.5 - STREET * 0.5 + j * (BLOCK + STREET))
 	for x in street_x:
 		for z in street_z:
-			intersections.append(Vector3(x, 0, z))
+			intersections.append(origin + Vector3(x, 0, z))
+	_roles()
+	for i in COLS * ROWS:
+		block_centers.append(origin + block_at(i))
+	for i in COLS * ROWS:
+		_todo.append(_block.bind(block_at(i), i == plaza_index, i))
+		if i == plaza_index or i in _parks:
+			continue
+		if i in _tower_blocks:
+			_todo.append(_skyscraper.bind(block_at(i), i))
+		else:
+			for k in 4:
+				_todo.append(_lot.bind(block_at(i), i, k))
+			_todo.append(_strollers.bind(block_at(i)))
+	_todo.append(_street_markings.bind(street_x, street_z, inner_w, inner_d))
+	for z in street_z:
+		_todo.append(_park_along_x.bind(z, inner_w))
+	for x in street_x:
+		_todo.append(_park_along_z.bind(x, inner_d))
+	if style.get("lanterns", false):
+		_todo.append(_lanterns.bind(street_x, street_z, inner_w, inner_d))
+	_todo.append(_finish.bind(street_x, street_z))
+
+
+## Does the next bit of building work. False when there's nothing left.
+func step() -> bool:
+	if _todo.is_empty():
+		return false
+	(_todo.pop_front() as Callable).call()
+	return not _todo.is_empty()
+
+
+func _finish(street_x: Array[float], street_z: Array[float]) -> void:
+	parked = cars.size()
+	for c in cars:
+		Comic.only_near(c, 130.0)
+	for k in range(0, props.size(), 60):
+		_todo.append(_shy.bind(k))
+	_todo.append(func() -> void:
+		traffic = Traffic.new()
+		traffic.name = "Traffic"
+		add_child(traffic)
+		traffic.setup(self, street_x, street_z)
+		_pick_spawn()
+		for b in buildings:
+			total_floors += b.floors.size()
+			b.floors_lost.connect(func(n: int) -> void: floors_lost.emit(n))
+		done = true)
+
+
+func _shy(from: int) -> void:
+	for k in range(from, mini(from + 60, props.size())):
+		Comic.only_near(props[k], 110.0)
+
+
+## The middle of a block, seen from the middle of the district.
+static func block_at(i: int) -> Vector3:
+	var w := COLS * BLOCK + (COLS - 1) * STREET
+	var d := ROWS * BLOCK + (ROWS - 1) * STREET
+	return Vector3(-w * 0.5 + BLOCK * 0.5 + (i % COLS) * (BLOCK + STREET), 0, -d * 0.5 + BLOCK * 0.5 + (i / COLS) * (BLOCK + STREET))
+
+
+## Which block is the plaza, which are parks and which hold a skyscraper.
+func _roles() -> void:
 	plaza_index = rng.randi_range(1, COLS - 2) + COLS * rng.randi_range(1, ROWS - 2)
-	# Whole blocks given over to skyscrapers.
 	_tower_blocks.clear()
 	var sk: Vector2i = style.get("skyscrapers", Vector2i(0, 0))
 	var want := rng.randi_range(sk.x, sk.y)
@@ -77,59 +158,51 @@ func generate(seed_value: int, district_style := "docks") -> void:
 	for k in mini(want, picks.size()):
 		_tower_blocks.append(picks[k])
 	_parks = picks.slice(want, want + 2)
-	for j in ROWS:
-		for i in COLS:
-			var c := Vector3(-inner_w * 0.5 + BLOCK * 0.5 + i * (BLOCK + STREET), 0, -inner_d * 0.5 + BLOCK * 0.5 + j * (BLOCK + STREET))
-			block_centers.append(c)
-			_block(c, block_centers.size() - 1 == plaza_index, block_centers.size() - 1)
-	_street_markings(street_x, street_z, inner_w, inner_d)
-	_parked_cars(street_x, street_z, inner_w, inner_d)
-	if style.get("lanterns", false):
-		_lanterns(street_x, street_z, inner_w, inner_d)
-	if style.get("harbor", false):
-		_harbor()
-	_skyline()
-	_bounds()
-	add_child(Debris.new())
-	parked = cars.size()
-	for b in buildings:
-		b.make_proxy()
-	for c in cars:
-		Comic.only_near(c, 130.0)
-	for p in props:
-		Comic.only_near(p, 110.0)
-	traffic = Traffic.new()
-	traffic.name = "Traffic"
-	add_child(traffic)
-	traffic.setup(self, street_x, street_z)
-	_pick_spawn()
-	for b in buildings:
-		total_floors += b.floors.size()
-		b.floors_lost.connect(func(n: int) -> void: floors_lost.emit(n))
 
 
-func _ground(inner_w: float, inner_d: float) -> void:
-	var ground := StaticBody3D.new()
-	ground.collision_layer = Combat.WORLD
-	add_child(ground)
-	var cs := CollisionShape3D.new()
-	var shape := BoxShape3D.new()
-	shape.size = Vector3(inner_w + STREET * 2 + 400, 1.0, inner_d + STREET * 2 + 400)
-	cs.shape = shape
-	cs.position.y = -0.5
-	ground.add_child(cs)
-	# The ground runs out under the distant skyline; by the harbor it stops at the water.
-	var mi := MeshInstance3D.new()
-	var pm := PlaneMesh.new()
-	var edge := inner_d * 0.5 + STREET
-	if style.get("harbor", false):
-		pm.size = Vector2(1400, 700)
-		mi.position = Vector3(0, 0, edge - 350.0)
-	else:
-		pm.size = Vector2(1400, 1400)
-	mi.mesh = pm
-	mi.material_override = Comic.scenery("ground")
-	ground.add_child(mi)
+## What stands on a lot. Each lot rolls its own dice, so the far-away view of a district
+## can show the right buildings long before they're built.
+func _plan_lot(index: int, k: int) -> Dictionary:
+	var r := RandomNumberGenerator.new()
+	r.seed = hash("%d:%d:%d" % [_seed, index, k])
+	var facades: Array = style.get("facades", FACADES)
+	var windows: Array = style.get("windows", [Color(1.0, 0.86, 0.45)])
+	if index in _tower_blocks:
+		var ts: Vector2i = style.get("tower_stories", Vector2i(30, 50))
+		return {"rng": r, "floors": int(ceil(r.randi_range(ts.x, ts.y) / 3.0)), "size": Vector2(r.randf_range(23.0, 27.0), r.randf_range(23.0, 27.0)),
+			"color": facades[r.randi_range(0, facades.size() - 1)], "window": windows[r.randi_range(0, windows.size() - 1)], "tree": false}
+	var tree := r.randf() < float(style.get("trees", 0.08))
+	var fr: Vector2i = style.get("floors", Vector2i(3, 8))
+	if r.randf() < float(style.get("tall_chance", 0.18)):
+		fr = style.get("tall_floors", Vector2i(10, 13))
+	return {"rng": r, "tree": tree, "floors": r.randi_range(fr.x, fr.y), "size": Vector2(r.randf_range(11.0, 14.5), r.randf_range(11.0, 14.5)),
+		"color": facades[r.randi_range(0, facades.size() - 1)], "window": windows[r.randi_range(0, windows.size() - 1)]}
+
+
+## The district as plain boxes with lit windows: [middle, size, wall color] for each.
+func silhouette() -> Array:
+	var out: Array = []
+	for i in COLS * ROWS:
+		if i == plaza_index or i in _parks:
+			continue
+		var tower: bool = i in _tower_blocks
+		for k in (1 if tower else 4):
+			var p := _plan_lot(i, k)
+			if p["tree"]:
+				continue
+			var sz: Vector2 = p["size"]
+			var h := float(p["floors"]) * Building.FLOOR_H * (3.0 if tower else 1.0)
+			var at := origin + block_at(i) + (Vector3.ZERO if tower else _corner(k)) + Vector3(0, 0.3, 0)
+			if tower:
+				for q in [[0.0, 0.6, 1.0], [0.6, 0.82, 0.78], [0.82, 1.0, 0.56]]:
+					out.append([at + Vector3(0, h * (q[0] + q[1]) * 0.5, 0), Vector3(sz.x * q[2], h * (q[1] - q[0]), sz.y * q[2]), p["color"]])
+			else:
+				out.append([at + Vector3(0, h * 0.5, 0), Vector3(sz.x, h, sz.y), p["color"]])
+	return out
+
+
+static func _corner(k: int) -> Vector3:
+	return Vector3(-8.5 if k < 2 else 8.5, 0, -8.5 if k % 2 == 0 else 8.5)
 
 
 func _block(c: Vector3, plaza: bool, index: int) -> void:
@@ -151,28 +224,25 @@ func _block(c: Vector3, plaza: bool, index: int) -> void:
 	if plaza:
 		_plaza(c, index)
 		return
-	if index in _tower_blocks:
-		_skyscraper(c)
+
+
+func _lot(c: Vector3, index: int, k: int) -> void:
+	var p := _plan_lot(index, k)
+	var lot := c + _corner(k) + Vector3(0, 0.3, 0)
+	if p["tree"]:
+		_prop("tree", lot, rng.randf() * TAU, index)
 		return
-	for sx in [-1.0, 1.0]:
-		for sz in [-1.0, 1.0]:
-			var lot := c + Vector3(sx * 8.5, 0.3, sz * 8.5)
-			if rng.randf() < float(style.get("trees", 0.08)):
-				_prop("tree", lot, rng.randf() * TAU, index)
-				continue
-			var b := Building.new()
-			add_child(b)
-			b.position = lot
-			var fr: Vector2i = style.get("floors", Vector2i(3, 8))
-			var floors := rng.randi_range(fr.x, fr.y)
-			if rng.randf() < float(style.get("tall_chance", 0.18)):
-				var tr: Vector2i = style.get("tall_floors", Vector2i(10, 13))
-				floors = rng.randi_range(tr.x, tr.y)
-			var size := Vector2(rng.randf_range(11.0, 14.5), rng.randf_range(11.0, 14.5))
-			var facades: Array = style.get("facades", FACADES)
-			var windows: Array = style.get("windows", [Color(1.0, 0.86, 0.45)])
-			b.build(size, floors, facades[rng.randi_range(0, facades.size() - 1)], windows[rng.randi_range(0, windows.size() - 1)], rng, Vector3(0, 0, sz), style)
-			buildings.append(b)
+	var b := Building.new()
+	add_child(b)
+	b.position = lot
+	Comic.keep_raw = true
+	b.build(p["size"], p["floors"], p["color"], p["window"], p["rng"], Vector3(0, 0, -1.0 if k % 2 == 0 else 1.0), style)
+	Comic.keep_raw = false
+	buildings.append(b)
+	_todo.push_front(b.make_proxy)
+
+
+func _strollers(c: Vector3) -> void:
 	for k in 3:
 		var civ := Civilian.new()
 		add_child(civ)
@@ -182,19 +252,17 @@ func _block(c: Vector3, plaza: bool, index: int) -> void:
 
 
 ## A whole-block tower: a lobby at street level, setbacks as it rises, a crown and a spire.
-func _skyscraper(c: Vector3) -> void:
+func _skyscraper(c: Vector3, index: int) -> void:
+	var p := _plan_lot(index, 0)
+	var r: RandomNumberGenerator = p["rng"]
 	var b := Building.new()
 	add_child(b)
 	b.position = c + Vector3(0, 0.3, 0)
-	var tr: Vector2i = style.get("tower_stories", Vector2i(30, 50))
-	var stories := rng.randi_range(tr.x, tr.y)
-	var per := 3
-	var size := Vector2(rng.randf_range(23.0, 27.0), rng.randf_range(23.0, 27.0))
-	var facades: Array = style.get("facades", FACADES)
-	var windows: Array = style.get("windows", [Color(1.0, 0.86, 0.45)])
-	var front := Vector3(0, 0, 1.0 if rng.randf() < 0.5 else -1.0)
-	b.build_tower(size, int(ceil(stories / float(per))), per, facades[rng.randi_range(0, facades.size() - 1)], windows[rng.randi_range(0, windows.size() - 1)], rng, front, style)
+	Comic.keep_raw = true
+	b.build_tower(p["size"], p["floors"], 3, p["color"], p["window"], r, Vector3(0, 0, 1.0 if r.randf() < 0.5 else -1.0), style)
+	Comic.keep_raw = false
 	buildings.append(b)
+	_todo.push_front(b.make_proxy)
 
 
 ## Start the hero in the plaza with a clear view: no lamp, tree or bench on top of them
@@ -260,8 +328,8 @@ func _park(c: Vector3, index: int) -> void:
 
 
 func _plaza(c: Vector3, index: int) -> void:
-	hero_spawn = c + Vector3(0, 1.0, BLOCK * 0.5 - 1.5)
-	shelter_pos = c + Vector3(-6, 0.3, -4)
+	hero_spawn = origin + c + Vector3(0, 1.0, BLOCK * 0.5 - 1.5)
+	shelter_pos = origin + c + Vector3(-6, 0.3, -4)
 	Comic.textured(Comic.box(self, Vector3(BLOCK - 4, 0.12, BLOCK - 4), Color(0.33, 0.58, 0.34), c + Vector3(0, 0.36, 0), false), 3)
 	for p in [Vector3(9, 0, 9), Vector3(-10, 0, 10), Vector3(11, 0, -8), Vector3(3, 0, -11), Vector3(-12, 0, 2), Vector3(12, 0, 1), Vector3(-4, 0, 11)]:
 		_prop("tree", c + p + Vector3(0, 0.4, 0), rng.randf() * TAU, index)
@@ -278,7 +346,7 @@ func _plaza(c: Vector3, index: int) -> void:
 	# The relief shelter where heroes serve the city between fights.
 	var tent := Node3D.new()
 	add_child(tent)
-	tent.position = shelter_pos
+	tent.position = shelter_pos - origin
 	for leg in [Vector3(-3, 1.3, -2), Vector3(3, 1.3, -2), Vector3(-3, 1.3, 2), Vector3(3, 1.3, 2)]:
 		Comic.box(tent, Vector3(0.2, 2.6, 0.2), Color(0.85, 0.85, 0.85), leg)
 	Comic.box(tent, Vector3(6.8, 0.35, 4.8), Color(0.95, 0.95, 0.95), Vector3(0, 2.75, 0))
@@ -347,18 +415,21 @@ func _street_markings(street_x: Array[float], street_z: Array[float], inner_w: f
 	var paint: Array = []
 	var yellow := Color(0.95, 0.74, 0.18)
 	for z in street_z:
+		if shared_north and z == street_z[0]:
+			continue
 		var x := -inner_w * 0.5 - STREET
 		while x < inner_w * 0.5 + STREET:
 			paint.append({"size": Vector3(3.0, 0.03, 0.3), "pos": Vector3(x, 0.02, z), "color": yellow})
 			x += 6.0
 	for x in street_x:
-		var z := -inner_d * 0.5 - STREET
-		while z < inner_d * 0.5 + STREET:
+		var z := -inner_d * 0.5 - STREET * 0.5 + 1.0
+		while z < inner_d * 0.5 + STREET * 0.5:
 			paint.append({"size": Vector3(0.3, 0.03, 3.0), "pos": Vector3(x, 0.02, z), "color": yellow})
 			z += 6.0
 	# Crosswalks at every intersection.
-	for p in intersections:
-		# The far side of the last street is the water's edge: nobody crosses there.
+	for q in intersections:
+		var p := q - origin
+		# The next district (or the water) starts past the last street.
 		if p.z > street_z[street_z.size() - 1] - 1.0:
 			continue
 		for k in 6:
@@ -366,26 +437,29 @@ func _street_markings(street_x: Array[float], street_z: Array[float], inner_w: f
 	Comic.merged(self, paint, false)
 
 
-func _parked_cars(street_x: Array[float], street_z: Array[float], inner_w: float, inner_d: float) -> void:
-	for z in street_z:
-		var x := -inner_w * 0.5
-		while x < inner_w * 0.5:
-			for side in [-1.0, 1.0]:
-				if rng.randf() < 0.32 and not _near_intersection(Vector3(x, 0, z)):
-					_car(Vector3(x, 0.05, z + side * 5.4), PI * 0.5)
-			x += 8.0
-	for x in street_x:
-		var z := -inner_d * 0.5
-		while z < inner_d * 0.5:
-			for side in [-1.0, 1.0]:
-				if rng.randf() < 0.32 and not _near_intersection(Vector3(x, 0, z)):
-					_car(Vector3(x + side * 5.4, 0.05, z), 0.0)
-			z += 8.0
+func _park_along_x(z: float, inner_w: float) -> void:
+	if shared_north and z < -half_size.y + STREET:
+		return
+	var x := -inner_w * 0.5
+	while x < inner_w * 0.5:
+		for side in [-1.0, 1.0]:
+			if rng.randf() < 0.32 and not _near_intersection(Vector3(x, 0, z)):
+				_car(Vector3(x, 0.05, z + side * 5.4), PI * 0.5)
+		x += 8.0
+
+
+func _park_along_z(x: float, inner_d: float) -> void:
+	var z := -inner_d * 0.5
+	while z < inner_d * 0.5:
+		for side in [-1.0, 1.0]:
+			if rng.randf() < 0.32 and not _near_intersection(Vector3(x, 0, z)):
+				_car(Vector3(x + side * 5.4, 0.05, z), 0.0)
+		z += 8.0
 
 
 func _near_intersection(p: Vector3) -> bool:
 	for i in intersections:
-		if absf(i.x - p.x) < STREET * 0.75 and absf(i.z - p.z) < STREET * 0.75:
+		if absf(i.x - origin.x - p.x) < STREET * 0.75 and absf(i.z - origin.z - p.z) < STREET * 0.75:
 			return true
 	return false
 
@@ -399,30 +473,6 @@ func _car(p: Vector3, yaw: float) -> void:
 	cars.append(car)
 
 
-func _harbor() -> void:
-	var edge := half_size.y
-	var water := MeshInstance3D.new()
-	var pm := PlaneMesh.new()
-	pm.size = Vector2(2600, 1600)
-	water.mesh = pm
-	water.material_override = Comic.scenery("water")
-	water.position = Vector3(0, -0.6, edge + 800)
-	add_child(water)
-	Comic.box(self, Vector3(half_size.x * 2 + 120, 0.6, 3.0), Color(0.45, 0.42, 0.48), Vector3(0, -0.3, edge + 1.5))
-	for k in 6:
-		var px := -half_size.x + 20 + k * (half_size.x * 2 - 40) / 5.0
-		Comic.textured(Comic.box(self, Vector3(6, 0.6, 26), Color(0.5, 0.38, 0.28), Vector3(px, -0.1, edge + 15)), 4)
-		var piles: Array = []
-		for q in 5:
-			for sx in [-1.0, 1.0]:
-				piles.append({"size": Vector3(0.45, 1.9, 0.45), "pos": Vector3(px + sx * 2.9, 0.1, edge + 4.0 + q * 5.5), "color": Color(0.33, 0.24, 0.19)})
-		piles.append({"size": Vector3(0.3, 2.6, 0.3), "pos": Vector3(px + 2.5, 1.4, edge + 27.0), "color": Color(0.2, 0.2, 0.24)})
-		piles.append({"size": Vector3(0.6, 0.6, 0.6), "pos": Vector3(px + 2.5, 2.9, edge + 27.0), "color": Color(1.0, 0.8, 0.45), "glow": 1.6})
-		Comic.merged(self, piles)
-	var rail := Comic.box(self, Vector3(half_size.x * 2, 1.0, 0.2), Color(0.25, 0.25, 0.3), Vector3(0, 0.5, edge + 0.2))
-	rail.name = "HarborRail"
-
-
 ## Strings of paper lanterns hung across the streets (Old Quarter).
 func _lanterns(street_x: Array[float], street_z: Array[float], inner_w: float, inner_d: float) -> void:
 	var pieces: Array = []
@@ -433,6 +483,8 @@ func _lanterns(street_x: Array[float], street_z: Array[float], inner_w: float, i
 			var z := -inner_d * 0.5 + 6.0 + k * (inner_d - 12.0) / (int(inner_d / 9.5) - 1.0)
 			_lantern_string(Vector3(x - STREET * 0.5, 0, z), Vector3(x + STREET * 0.5, 0, z), pieces, glows, colors)
 	for z in street_z:
+		if shared_north and z == street_z[0]:
+			continue
 		for k in int(inner_w / 15.0):
 			var x := -inner_w * 0.5 + 6.0 + k * (inner_w - 12.0) / (int(inner_w / 15.0) - 1.0)
 			_lantern_string(Vector3(x, 0, z - STREET * 0.5), Vector3(x, 0, z + STREET * 0.5), pieces, glows, colors)
@@ -453,76 +505,6 @@ func _lantern_string(a: Vector3, b: Vector3, pieces: Array, glows: Array, colors
 		var sag := sin(t * PI) * 0.7
 		var p := a.lerp(b, t) + Vector3(0, h - sag, 0)
 		glows.append({"size": Vector3(0.55, 0.7, 0.55), "pos": p, "color": colors[rng.randi_range(0, colors.size() - 1)], "glow": 0.9})
-
-
-func _skyline() -> void:
-	var colors := [Color(0.3, 0.24, 0.42), Color(0.36, 0.28, 0.48), Color(0.26, 0.22, 0.36)]
-	for k in 70:
-		var side := rng.randi_range(0, 2)
-		var p := Vector3.ZERO
-		match side:
-			0:
-				p = Vector3(rng.randf_range(-half_size.x - 120, half_size.x + 120), 0, -half_size.y - rng.randf_range(30, 160))
-			1:
-				p = Vector3(-half_size.x - rng.randf_range(30, 140), 0, rng.randf_range(-half_size.y - 100, half_size.y))
-			2:
-				p = Vector3(half_size.x + rng.randf_range(30, 140), 0, rng.randf_range(-half_size.y - 100, half_size.y))
-		var h := rng.randf_range(25, 95) * float(style.get("skyline", 1.0)) * (2.2 if rng.randf() < 0.12 else 1.0)
-		var w := rng.randf_range(12, 26)
-		_far_tower(Vector3(w, h, w), colors[k % 3], p)
-	# Without a harbor, the city carries on to the south too.
-	if not style.get("harbor", false):
-		for k in 30:
-			var p := Vector3(rng.randf_range(-half_size.x - 120, half_size.x + 120), 0, half_size.y + rng.randf_range(30, 150))
-			var h := rng.randf_range(20, 80)
-			var w := rng.randf_range(12, 26)
-			_far_tower(Vector3(w, h, w), colors[k % 3], p)
-	# A spire on the horizon, Manhattan-style.
-	var spire := Vector3(30, 0, -half_size.y - 140)
-	_far_tower(Vector3(30, 140, 30), Color(0.34, 0.28, 0.46), spire)
-	_far_tower(Vector3(18, 40, 18), Color(0.38, 0.3, 0.5), spire + Vector3(0, 140, 0))
-	Comic.box(self, Vector3(3, 50, 3), Color(0.42, 0.34, 0.56), spire + Vector3(0, 205, 0), false)
-
-
-## A distant building: windows by the hundred, sometimes a setback, a mast and a red
-## warning light, so the horizon reads as a real city.
-func _far_tower(size: Vector3, wall: Color, base: Vector3) -> void:
-	var win: Array = style.get("windows", [Color(1.0, 0.86, 0.45)])
-	var key := "%s%s" % [style_id, wall.to_html()]
-	if not _far_mats.has(key):
-		_far_mats[key] = Comic.scenery("skyline", {"wall": wall, "lit_a": (win[0] as Color).lerp(Color(1.0, 0.8, 0.5), 0.45), "lit_b": win[win.size() - 1]})
-	var parts := [[size, 0.0]]
-	if size.y > 55.0 and rng.randf() < 0.6:
-		parts = [[Vector3(size.x, size.y * 0.7, size.z), 0.0], [Vector3(size.x * 0.68, size.y * 0.3, size.z * 0.68), size.y * 0.7]]
-	for q in parts:
-		var mi := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = q[0]
-		mi.mesh = bm
-		mi.material_override = _far_mats[key]
-		mi.position = base + Vector3(0, float(q[1]) + (q[0] as Vector3).y * 0.5, 0)
-		add_child(mi)
-	if size.y > 80.0:
-		Comic.merged(self, [
-			{"size": Vector3(0.5, 12.0, 0.5), "pos": base + Vector3(0, size.y + 6.0, 0), "color": Color(0.3, 0.26, 0.38)},
-			{"size": Vector3(1.3, 1.3, 1.3), "pos": base + Vector3(0, size.y + 12.0, 0), "color": Color(1.0, 0.22, 0.18), "glow": 1.6},
-		], false)
-
-
-func _bounds() -> void:
-	var walls := StaticBody3D.new()
-	walls.collision_layer = Combat.WORLD
-	add_child(walls)
-	var hx := half_size.x
-	var hz := half_size.y
-	for d in [[Vector3(0, 200, -hz - 1), Vector3(hx * 2 + 4, 400, 2)], [Vector3(0, 200, hz + 1), Vector3(hx * 2 + 4, 400, 2)],
-			[Vector3(-hx - 1, 200, 0), Vector3(2, 400, hz * 2 + 4)], [Vector3(hx + 1, 200, 0), Vector3(2, 400, hz * 2 + 4)]]:
-		var cs := CollisionShape3D.new()
-		var shape := BoxShape3D.new()
-		shape.size = d[1]
-		cs.shape = shape
-		cs.position = d[0]
-		walls.add_child(cs)
 
 
 func broken_props(block_index: int) -> Array[Prop]:

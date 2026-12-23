@@ -3,6 +3,8 @@ extends Node3D
 ## city jobs and the HUD. You patrol the district, help and repair, and every so often an
 ## event erupts (a mugging, a gang raid, Big Mo, a titan). End the patrol from the pause menu.
 
+## The island, and the part of it you're in right now.
+var city: City
 var district: District
 var hero: Hero
 var director: ThreatDirector
@@ -23,14 +25,16 @@ func _ready() -> void:
 	if Game.district_seed == 0:
 		Game.new_district()
 	_environment()
-	district = District.new()
-	district.name = "District"
-	add_child(district)
-	district.generate(Island.seed_for(Game.district_style, Game.district_seed), Game.district_style)
+	city = City.new()
+	city.name = "City"
+	add_child(city)
+	city.setup(Game.district_seed, Game.district_style)
+	district = city.active
 	hero = Hero.new()
 	hero.name = "Hero"
 	hero.position = district.hero_spawn
 	add_child(hero)
+	city.hero = hero
 	director = ThreatDirector.new()
 	director.name = "ThreatDirector"
 	director.hero = hero
@@ -42,8 +46,6 @@ func _ready() -> void:
 	jobs.district = district
 	add_child(jobs)
 	director.jobs = jobs
-	if district.traffic:
-		district.traffic.jammed.connect(jobs.add_traffic_job)
 	volunteers = Volunteers.new()
 	volunteers.name = "Volunteers"
 	volunteers.jobs = jobs
@@ -68,8 +70,11 @@ func _ready() -> void:
 	pulse.jobs = jobs
 	pulse.director = director
 	add_child(pulse)
+	_meet(district)
 	pulse.start()
-	district.floors_lost.connect(func(n: int) -> void: director.threat = minf(100.0, director.threat + n))
+	city.arrived.connect(_meet)
+	city.leaving.connect(_let_go)
+	city.entered.connect(_enter)
 	jobs.job_done.connect(func(t: String, _xp: int) -> void:
 		director.threat = maxf(0.0, director.threat - 2.0))
 	director.event_ended.connect(func(_kind: String, won: bool) -> void:
@@ -83,6 +88,42 @@ func _ready() -> void:
 		director.start_titan()
 	else:
 		director.start()
+
+
+## A district finished building nearby: fill it with people who know you.
+func _meet(d: District) -> void:
+	d.floors_lost.connect(func(n: int) -> void: director.threat = minf(100.0, director.threat + n))
+	d.traffic.jammed.connect(jobs.add_traffic_job)
+	life.move_in(d)
+	pulse.move_in(d)
+
+
+## One is being packed away: nobody may hold on to anything in it.
+func _let_go(d: District) -> void:
+	pulse.move_out(d)
+	jobs.move_out(d)
+	life.move_out(d)
+	director.move_out(d)
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if e is Enemy and e.district == d:
+			e.district = district
+
+
+## You crossed the street into somewhere else.
+func _enter(d: District) -> void:
+	pulse.leave()
+	district = d
+	director.district = d
+	jobs.district = d
+	life.district = d
+	volunteers.district = d
+	pulse.enter(d)
+	jobs.move_in()
+	life.settle(d)
+	director.settle()
+	if is_instance_valid(director.titan):
+		director.titan.district = d
+	hud.welcome(d)
 
 
 func _environment() -> void:

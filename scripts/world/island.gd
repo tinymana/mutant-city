@@ -35,7 +35,7 @@ const DISTRICTS := {
 	},
 	"docks": {
 		"name": "The Docks",
-		"blurb": "Warehouses, piers and the Red Hand's home turf along the west shore.",
+		"blurb": "Warehouses, piers and the Red Hand's home turf, on both shores.",
 		"zone": Vector2(0.40, 0.76),
 		"color": Color(0.95, 0.55, 0.25),
 		"floors": Vector2i(3, 8), "tall_floors": Vector2i(10, 13), "tall_chance": 0.18,

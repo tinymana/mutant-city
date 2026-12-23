@@ -44,7 +44,8 @@ func _neighbors(i: int) -> Array[int]:
 		out.append(i - rows)
 	if xi < _xs.size() - 1:
 		out.append(i + rows)
-	if zi > 0:
+	# The street we share with the district to the north is theirs to drive.
+	if zi > (1 if district.shared_north else 0):
 		out.append(i - 1)
 	if zi < rows - 1:
 		out.append(i + 1)
@@ -67,6 +68,8 @@ func spawn(k := -1) -> Vehicle:
 	var t := 0.5
 	for attempt in 30:
 		a = rng.randi_range(0, district.intersections.size() - 1)
+		if district.shared_north and a % _zs.size() == 0:
+			a += 1
 		var ns := _neighbors(a)
 		b = ns[rng.randi_range(0, ns.size() - 1)]
 		t = rng.randf_range(0.2, 0.8)

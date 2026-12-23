@@ -10,11 +10,15 @@ uniform float power = 1.0;
 varying vec3 op;
 varying vec3 on;
 varying flat float id;
+varying flat vec3 paint;
+// One draw call for a whole district: each box brings its own size and wall color.
+uniform float crowd = 0.0;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 
 void vertex() {
-	op = VERTEX;
+	op = VERTEX * vec3(length(MODEL_MATRIX[0].xyz), length(MODEL_MATRIX[1].xyz), length(MODEL_MATRIX[2].xyz));
+	paint = mix(wall, COLOR.rgb, crowd);
 	on = NORMAL;
 	id = hash(MODEL_MATRIX[3].xz);
 }
@@ -31,7 +35,7 @@ void fragment() {
 	float on_floor = step(0.22, hash(vec2(cell.y, id * 91.0)));
 	float lit = win * step(1.0 - density, r) * on_floor;
 	vec3 col = mix(lit_a, lit_b, step(0.72, hash(cell.yx + id)));
-	ALBEDO = mix(wall * (0.9 + 0.2 * id), wall * 0.62, win * (1.0 - lit));
+	ALBEDO = mix(paint * (0.9 + 0.2 * id), paint * 0.62, win * (1.0 - lit));
 	EMISSION = col * lit * (0.35 + 0.65 * fract(r * 17.0)) * power;
 }
 

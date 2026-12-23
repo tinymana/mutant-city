@@ -395,24 +395,18 @@ var _proxy: MeshInstance3D
 
 
 func make_proxy() -> void:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	st.set_custom_format(0, SurfaceTool.CUSTOM_RGBA_FLOAT)
-	var hold := Node3D.new()
 	var shell: Array = []
 	for f in floors:
 		shell.append({"size": f.size, "pos": f.position, "color": f.base_color})
-	st.append_from(Comic.merged(hold, shell, false).mesh, 0, Transform3D.IDENTITY)
-	hold.free()
+	var all := Comic.merged_arrays(shell)
 	for f in floors:
 		for c in f.get_children():
-			if c is MeshInstance3D and c != f.mesh and (c as MeshInstance3D).mesh is ArrayMesh:
-				st.append_from((c as MeshInstance3D).mesh, 0, f.transform)
+			_add_raw(all, c, f.transform)
 	for c in _roof.get_children():
-		if c is MeshInstance3D:
-			st.append_from((c as MeshInstance3D).mesh, 0, _roof.transform)
+		_add_raw(all, c, _roof.transform)
+	all[Mesh.ARRAY_INDEX] = Comic.box_triangles((all[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() / 24)
 	_proxy = MeshInstance3D.new()
-	_proxy.mesh = st.commit()
+	_proxy.mesh = Comic.mesh_from(all)
 	_proxy.material_override = Comic.merged_material(false)
 	_proxy.visibility_range_begin = NEAR
 	_proxy.visibility_range_begin_margin = 6.0
@@ -421,6 +415,23 @@ func make_proxy() -> void:
 	Comic.only_near(_roof, NEAR)
 	add_child(_proxy)
 	changed.connect(_drop_proxy)
+
+
+static func _add_raw(all: Array, c: Node, at: Transform3D) -> void:
+	if not c.has_meta("raw"):
+		return
+	var raw: Array = c.get_meta("raw")
+	c.remove_meta("raw")
+	var vs: PackedVector3Array = all[Mesh.ARRAY_VERTEX]
+	all[Mesh.ARRAY_VERTEX] = null
+	vs.append_array(at * (raw[Mesh.ARRAY_VERTEX] as PackedVector3Array))
+	all[Mesh.ARRAY_VERTEX] = vs
+	for k in [Mesh.ARRAY_NORMAL, Mesh.ARRAY_TEX_UV, Mesh.ARRAY_COLOR, Mesh.ARRAY_CUSTOM0]:
+		# Let go of it first, or every addition copies the whole thing.
+		var v: Variant = all[k]
+		all[k] = null
+		v.append_array(raw[k])
+		all[k] = v
 
 
 func _drop_proxy() -> void:
