@@ -342,6 +342,32 @@ func _record_page() -> void:
 		b.pressed.connect(func() -> void: Rpg.buy_out_debt())
 		r.add_child(b)
 	v.add_child(_text("Half of the XP you earn from fighting goes to the city until this is paid. City jobs pay it down faster, and you keep all of that XP." if owe else "You don't owe anybody anything. Things you break and leave broken end up here.", 21, DIM, 1380))
+	if not Rpg.nemeses.is_empty() or not Rpg.jail.is_empty():
+		list.add_child(UIKit.label("ARCH-NEMESES", 28, UIKit.GOLD))
+	for nd in Rpg.nemeses:
+		var pink := Color(1.0, 0.55, 0.88)
+		var nv := _card(list, pink)
+		if int(nd["met"]) == 0:
+			nv.add_child(UIKit.label("SOMEBODY OUT THERE HATES YOU", 28, pink))
+			nv.add_child(_text("You haven't met yet. Press R on patrol and see who turns up.", 20))
+			continue
+		var nr := _row(nv)
+		var nl := UIKit.label(String(nd["name"]).to_upper(), 28, pink)
+		nl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		nr.add_child(nl)
+		nr.add_child(UIKit.label("BEATEN %d OF %d  ·  GOT AWAY %d" % [int(nd["beaten"]), Nemesis.STRIKES, int(nd["escaped"])], 22, UIKit.GOLD))
+		nv.add_child(_text(nd["grudge"], 20, Color(1, 1, 1), 1380))
+		var facts: Array[String] = []
+		for g in nd["gadgets"]:
+			facts.append("Has %s" % {"giant": "become a giant", "lawyers": "lawyers", "decoys": "copies", "speedy": "roller skates"}[g])
+		if int(nd["learned"]) >= 0 and nd["learned_set"] == Game.build["primary"]:
+			var hh := get_tree().get_first_node_in_group("heroes") as Hero
+			if hh and hh.powers:
+				facts.append("Takes half damage from %s" % hh.powers.slots[int(nd["learned"])]["name"])
+		if not facts.is_empty():
+			nv.add_child(_text("  ·  ".join(facts), 19, DIM, 1380))
+	if not Rpg.jail.is_empty():
+		list.add_child(_text("In jail: %s" % ", ".join(Rpg.jail), 20))
 	list.add_child(UIKit.label("BADGES  %d / %d" % [Rpg.badges.size(), Rpg.BADGES.size()], 28, UIKit.GOLD))
 	for bd in Rpg.BADGES:
 		var have: bool = Rpg.badges.has(bd["id"])

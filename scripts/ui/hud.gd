@@ -206,6 +206,9 @@ func _process(delta: float) -> void:
 		elif _pickups[i]["on"]:
 			_pickups[i]["on"] = false
 			_update_pickups()
+	if main and main.director.stage == "nemesis" and is_instance_valid(main.director.nemesis):
+		var nm: Nemesis = main.director.nemesis
+		_event_sub.text = "Pinned on you: %s · leaves in %ds" % [Game.money(nm.pinned_total()), int(maxf(0.0, ThreatDirector.NEMESIS_TIME - main.director._event_t))]
 	if main and main.life.site:
 		var st: JobSite = main.life.site
 		_event_bar.value = st.left_fraction()
@@ -222,6 +225,7 @@ func _process(delta: float) -> void:
 	if main and _jobs_t <= 0.0:
 		_jobs_t = 0.25
 		_update_jobs()
+	wreck.modulate.a = 0.0 if sheet.visible or get_tree().paused else 1.0
 	_crosshair.visible = not get_tree().paused and not _debrief.visible
 	if hero:
 		_end_bar.value = hero.endurance / hero.max_endurance
@@ -251,7 +255,9 @@ func _on_trust(t: float) -> void:
 func _on_collateral(amount: int, what: String, pos: Vector3) -> void:
 	if amount <= 0:
 		return
-	wreck.add(amount, what)
+	# Phony charges aren't your handiwork: no smash score for those.
+	if not what in ["invoice", "framed"]:
+		wreck.add(amount, what)
 	if _bill_pending == 0:
 		_bill_t = 0.35
 	_bill_pending += amount
@@ -776,6 +782,8 @@ func _on_stage(stage: String, title: String, sub: String) -> void:
 			_pop(title)
 		"boss":
 			_pop("BIG MO!")
+		"nemesis":
+			_pop(title + "!")
 		"titan":
 			_event_bar.value = 0.0
 			_event_bar.add_theme_stylebox_override("fill", _fill_style(UIKit.RED))

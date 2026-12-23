@@ -12,6 +12,7 @@ const KINDS := {
 	"gunner": {"hp": 45.0, "speed": 5.4, "dmg": 5.0, "range": 22.0, "cd": 1.6, "xp": 12, "scale": 0.95, "jacket": Color(0.42, 0.2, 0.5), "skin": Color(0.7, 0.62, 0.85), "resist": 1.0},
 	"brute": {"hp": 240.0, "speed": 4.8, "dmg": 16.0, "range": 3.6, "cd": 2.6, "xp": 45, "scale": 1.5, "jacket": Color(0.5, 0.15, 0.12), "skin": Color(0.6, 0.6, 0.66), "resist": 0.45},
 	"boss": {"hp": 1600.0, "speed": 5.6, "dmg": 24.0, "range": 5.0, "cd": 1.6, "xp": 300, "scale": 2.5, "jacket": Color(0.75, 0.12, 0.12), "skin": Color(0.5, 0.45, 0.62), "resist": 0.12},
+	"nemesis": {"hp": 620.0, "speed": 7.4, "dmg": 15.0, "range": 20.0, "cd": 1.9, "xp": 180, "scale": 1.12, "jacket": Color(0.4, 0.2, 0.5), "skin": Color(0.8, 0.6, 0.5), "resist": 0.4},
 }
 
 var kind := "thug"
@@ -77,7 +78,7 @@ func setup(k: String, hero: Hero, d: District, hp_scale := 1.0, lvl := 0) -> voi
 	cfg["dmg"] = float(cfg["dmg"]) * (1.0 + (level - 1) * 0.05)
 	max_hp = float(cfg["hp"]) * hp_scale * (1.0 + (level - 1) * 0.1)
 	hp = max_hp
-	display_name = {"thug": "Red Hand thug", "gunner": "Red Hand gunner", "brute": "Red Hand brute", "boss": "BIG MO"}[k]
+	display_name = {"thug": "Red Hand thug", "gunner": "Red Hand gunner", "brute": "Red Hand brute", "boss": "BIG MO", "nemesis": "Arch-nemesis"}[k]
 
 
 func _ready() -> void:
@@ -549,7 +550,7 @@ func _die(award: bool) -> void:
 		var drop := Rpg.roll_drop(kind, level)
 		if not drop.is_empty():
 			LootDrop.spawn(self, drop)
-		if randf() < {"thug": 0.16, "gunner": 0.2, "brute": 0.6, "boss": 1.0}.get(kind, 0.1):
+		if randf() < {"thug": 0.16, "gunner": 0.2, "brute": 0.6, "boss": 1.0, "nemesis": 1.0}.get(kind, 0.1):
 			Rpg.give_pickup()
 		Game.bump("kos")
 		Comic.sfx(get_tree(), global_position + Vector3.UP * 2.4 * float(cfg["scale"]), "K.O.!" if kind != "boss" else "KNOCKOUT!", Color(1, 1, 1), 110 if kind != "boss" else 200)

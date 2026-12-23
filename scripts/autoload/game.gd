@@ -273,7 +273,8 @@ func cause_damage(amount: int, trust_loss: float, pos: Vector3, what := "", on: 
 		covered.emit(amount, what, pos)
 		return
 	stats["collateral"] = stats.get("collateral", 0) + amount
-	Rpg.tally("broke", amount)
+	if not what in ["invoice", "framed"]:
+		Rpg.tally("broke", amount)
 	owed += amount
 	var before := trust
 	trust = clampf(trust - trust_loss, 0.0, 100.0)

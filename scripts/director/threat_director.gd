@@ -18,10 +18,13 @@ const EVENTS := {
 	"mugging": ["MUGGING!", "A resident is being robbed", 50.0, 0.0, {"thug": 2}],
 	"raid": ["RED HAND RAID", "The gang is hitting a block", 30.0, 15.0, {"thug": 5, "gunner": 2}],
 	"boss": ["BIG MO", "The Red Hand boss is in town", 9.0, 40.0, {"thug": 3}],
+	"nemesis": ["ARCH-NEMESIS", "It's personal", 16.0, 0.0, {"thug": 2}],
 	"titan": ["TITAN ATTACK", "Something huge is rising", 4.0, 55.0, {}],
 }
 ## How long a mugging waits for a hero before the muggers get away.
 const MUGGING_TIME := 60.0
+## How long a nemesis sticks around before leaving you with the bill.
+const NEMESIS_TIME := 150.0
 
 var hero: Hero
 var district: District
@@ -31,6 +34,9 @@ var event_kind := ""
 var threat := 15.0
 var boss: Enemy
 var titan: Titan
+var nemesis: Nemesis
+## Other events since the last nemesis visit (they never come twice in a row).
+var _since_nemesis := 2
 var _queue: Array[String] = []
 var _alive: Array[Enemy] = []
 var _total := 0
@@ -91,6 +97,11 @@ func _process(delta: float) -> void:
 				_end_event(true)
 		"boss", "titan":
 			pass
+		"nemesis":
+			_event_t += delta
+			_trickle(delta)
+			if is_instance_valid(nemesis) and not nemesis.dead and _event_t > NEMESIS_TIME:
+				_nemesis_escapes()
 		"cleanup":
 			_stage_t -= delta
 			if _stage_t <= 0.0:
@@ -101,8 +112,13 @@ func _process(delta: float) -> void:
 func _roll_event() -> String:
 	var total := 0.0
 	var weights := {}
+	var foe := Rpg.next_nemesis()
+	if not foe.is_empty() and int(foe["met"]) == 0:
+		return "nemesis"
 	for k in EVENTS:
 		var e: Array = EVENTS[k]
+		if k == "nemesis" and (foe.is_empty() or _since_nemesis < 2):
+			continue
 		if threat < float(e[3]):
 			continue
 		var w := float(e[2]) * (1.0 + threat / 50.0 * (0.0 if k == "mugging" else 1.0))
@@ -123,7 +139,8 @@ func begin_event(kind: String) -> void:
 		return
 	var e: Array = EVENTS[kind]
 	event_kind = kind
-	stage = "event" if kind != "boss" else "boss"
+	stage = kind if kind in ["boss", "nemesis"] else "event"
+	_since_nemesis = 0 if kind == "nemesis" else _since_nemesis + 1
 	_event_t = 0.0
 	_queue.clear()
 	var units: Dictionary = e[4].duplicate()
@@ -156,6 +173,11 @@ func begin_event(kind: String) -> void:
 			stage_changed.emit("boss", "BIG MO", "Phase 2: enraged"))
 		caption.emit("It's Big Mo! Dodge the charge, then hit hard!")
 		boss_spawned.emit(boss)
+	elif kind == "nemesis":
+		_nemesis_arrives()
+		stage_changed.emit(stage, Nemesis.title_of(nemesis.data), e[1])
+		event_started.emit(kind)
+		return
 	stage_changed.emit(stage, e[0], e[1])
 	progress_changed.emit(0, _total)
 	event_started.emit(kind)
@@ -183,6 +205,9 @@ func _spawn(kind: String, around: Vector3) -> Enemy:
 
 func _on_enemy_died(e: Enemy) -> void:
 	_alive.erase(e)
+	if e == nemesis:
+		_nemesis_down()
+		return
 	if e == boss:
 		_boss_down()
 		return
@@ -384,6 +409,8 @@ func nearest_crew() -> Vector3:
 func event_position() -> Vector3:
 	if stage == "titan" and is_instance_valid(titan):
 		return titan.global_position
+	if stage == "nemesis" and is_instance_valid(nemesis):
+		return nemesis.global_position
 	if stage in ["event", "boss"]:
 		return _hot_spot
 	return Vector3.ZERO
@@ -435,6 +462,97 @@ func _titan_down(t: Titan) -> void:
 	caption.emit("%s is down! +%d XP" % [t.info["name"], bonus])
 	stage_changed.emit("cleanup", "%s IS DOWN!" % t.info["name"], "The whole city saw that")
 	event_ended.emit("titan", true)
+
+
+# --- The arch-nemesis ---------------------------------------------------------------
+
+func _nemesis_arrives() -> void:
+	var d := Rpg.next_nemesis()
+	if d.is_empty():
+		d = Nemesis.roll([], Rpg.rng)
+	nemesis = Nemesis.new()
+	nemesis.prepare(d, hero, district)
+	get_parent().add_child(nemesis)
+	nemesis.global_position = _hot_spot + Vector3.UP * 0.5
+	nemesis.died.connect(_on_enemy_died)
+	nemesis.says.connect(func(t: String) -> void: caption.emit("%s: \"%s\"" % [d["name"], t]))
+	_alive.append(nemesis)
+	boss_spawned.emit(nemesis)
+	var line := ""
+	if int(d["met"]) == 0:
+		line = "%s has it in for you. %s" % [d["name"], d["grudge"]]
+	elif int(d["beaten"]) == 0:
+		line = "%s is back, and still has your unpaid bill." % d["name"]
+	else:
+		line = "%s is back" % d["name"]
+		var g: Array = d["gadgets"]
+		if not g.is_empty():
+			line += ", and %s" % Nemesis.GADGETS[g[g.size() - 1]]
+		line += "."
+		if int(d["learned"]) >= 0 and d["learned_set"] == Game.build["primary"]:
+			line += " They came prepared for %s." % hero.powers.slots[int(d["learned"])]["name"]
+	d["met"] = int(d["met"]) + 1
+	Rpg._dirty = true
+	caption.emit(line)
+	get_tree().create_timer(7.0).timeout.connect(func() -> void:
+		if stage == "nemesis":
+			caption.emit("Win and everything they pin on you is torn up. Hit them during a FRAME-UP to stop it."))
+
+
+func nemesis_lawyers(at: Vector3) -> void:
+	for i in 3:
+		var e := _spawn("gunner" if i == 0 else "thug", at)
+		e.display_name = ["Junior Partner", "Senior Partner", "Unpaid Intern"][i]
+
+
+func _nemesis_down() -> void:
+	var n := nemesis
+	var d := n.data
+	var torn := n.tear_up()
+	var jailed := Rpg.nemesis_beaten(d, n.last_slot)
+	stage = "cleanup"
+	_stage_t = 7.0
+	threat = maxf(0.0, threat - 25.0)
+	_remove_beacon()
+	Game.bump("nemesis_beaten")
+	Game.stats["nemesis_name"] = d["name"]
+	var bonus := Game.add_xp(80)
+	caption.emit("%s: \"%s\"" % [d["name"], "Prison? Do they validate parking?" if jailed else Nemesis.EXITS.pick_random()])
+	Rpg.feed.emit("%s beaten! +%d XP%s" % [d["name"], bonus, (", and %s in phony charges torn up" % Game.money(torn)) if torn > 0 else ""], Color(0.5, 1.0, 0.6))
+	get_tree().create_timer(4.0).timeout.connect(func() -> void:
+		caption.emit(Nemesis.MEMOS[(Rpg.memos - 1) % Nemesis.MEMOS.size()]))
+	stage_changed.emit("cleanup", "%s IS GOING TO JAIL!" % String(d["name"]).to_upper() if jailed else "CASE DISMISSED!", "Every phony charge torn up")
+	_clear_helpers()
+	event_ended.emit("nemesis", true)
+	Rpg.notify("event_won", "nemesis")
+
+
+func _nemesis_escapes() -> void:
+	var d := nemesis.data
+	var stuck := nemesis.pinned_total()
+	_alive.erase(nemesis)
+	nemesis.escape()
+	d["escaped"] = int(d["escaped"]) + 1
+	Rpg._dirty = true
+	stage = "cleanup"
+	_stage_t = 5.0
+	threat = minf(100.0, threat + 8.0)
+	_remove_beacon()
+	Game.bump("nemesis_escaped")
+	Game.stats["nemesis_name"] = d["name"]
+	caption.emit("%s got away%s" % [d["name"], (" and stuck you with %s." % Game.money(stuck)) if stuck > 0 else ". At least you don't owe anything new."])
+	stage_changed.emit("cleanup", "THEY GOT AWAY", "The bill is in the mail")
+	_clear_helpers()
+	event_ended.emit("nemesis", false)
+
+
+## The hired help runs off when the boss is done.
+func _clear_helpers() -> void:
+	_queue.clear()
+	for e in _alive.duplicate():
+		if is_instance_valid(e) and not e.dead:
+			e._die(false)
+	_alive.clear()
 
 
 func boss_summon(at: Vector3) -> void:

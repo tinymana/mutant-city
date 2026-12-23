@@ -688,10 +688,12 @@ static func con_of(n: Node3D) -> Dictionary:
 		return {"name": "?", "rank": "", "color": Color(1, 1, 1)}
 	var nm := "%s  LV %d" % [e.display_name if e.display_name != "" else "Red Hand " + e.kind.capitalize(), e.level]
 	# City of Heroes colors: how tough they are for YOU, at a glance.
-	var c := level_color(e.level - Game.level + {"brute": 1, "boss": 3}.get(e.kind, 0))
+	var c := level_color(e.level - Game.level + {"brute": 1, "boss": 3, "nemesis": 2}.get(e.kind, 0))
 	match e.kind:
 		"brute":
 			return {"name": nm, "rank": "LIEUTENANT", "color": c}
+		"nemesis":
+			return {"name": nm, "rank": "ARCH-NEMESIS", "color": c}
 		"boss":
 			return {"name": nm, "rank": "BOSS", "color": c}
 	return {"name": nm, "rank": "MINION", "color": c}

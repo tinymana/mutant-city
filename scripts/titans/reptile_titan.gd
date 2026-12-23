@@ -359,7 +359,7 @@ func _nearest_victim(max_d: float) -> Node3D:
 			if is_instance_valid(c) and not c.trapped and not c.saved and not c.held and not c.avatar.ragdolling:
 				pool.append(c)
 	for e in get_tree().get_nodes_in_group("enemies"):
-		if is_instance_valid(e) and e.kind != "boss" and not e.dead and not e.held and not e.tumbling:
+		if is_instance_valid(e) and not e.kind in ["boss", "nemesis"] and not e.dead and not e.held and not e.tumbling:
 			pool.append(e)
 	for v in pool:
 		var d := Vector2(v.global_position.x - front.x, v.global_position.z - front.z).length()

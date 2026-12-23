@@ -43,6 +43,8 @@ const BADGES := [
 	{"id": "b_spotless", "name": "Not a Scratch", "text": "Finish an indoor job with nothing broken", "key": "spotless", "need": 1},
 	{"id": "b_site", "name": "House Guest", "text": "Finish 15 indoor jobs", "key": "site", "need": 15},
 	{"id": "b_smash", "name": "You Break It, You Buy It", "text": "Break 40 things that weren't yours", "key": "smashed", "need": 40},
+	{"id": "b_foil", "name": "Read the Fine Print", "text": "Foil 10 frame-ups", "key": "foiled", "need": 10},
+	{"id": "b_nem", "name": "Return to Sender", "text": "Put an arch-nemesis in jail", "key": "jailed", "need": 1},
 	{"id": "b_event", "name": "Always On Call", "text": "Win 20 events", "key": "event_won", "need": 20},
 ]
 
@@ -139,7 +141,7 @@ const STORY := [
 		"done": "So the city sends the villains, you stop them, and you pay for the damage. It's the perfect crime. It even has a ribbon-cutting."},
 	{"id": "s6", "level": 15, "contact": "Dottie Marlowe", "style": "docks", "title": "The Mayor's Favorite Hero", "event": "ko", "filter": "brute", "count": 6,
 		"text": "He's sent bigger ones, with your name on the paperwork. Put down %d brutes. Then we go see the Mayor.",
-		"done": "He says he'd like to give you a medal. He also says he has someone he'd like you to MEET. To be continued…"},
+		"done": "He says he'd like to give you a medal. He also says he has never met your nemesis. You never told him you HAD a nemesis. To be continued…"},
 ]
 
 var file := "user://character.json"
@@ -149,6 +151,10 @@ var pickups := {}
 var badges: Array = []
 var title := ""
 var tallies := {}
+## Your arch-nemeses (see nemesis.gd), the ones in jail, and clues about who hires them.
+var nemeses: Array = []
+var jail: Array = []
+var memos := 0
 ## Seconds left on a pep talk and on the insurance.
 var pep_t := 0.0
 var insured_t := 0.0
@@ -214,6 +220,7 @@ func save_character(force := false) -> void:
 		"clout": clout, "gear": gear, "bag": bag, "powers": powers, "missions": missions,
 		"story_done": story_done, "standing": standing, "missions_finished": missions_finished, "next_id": _next_id,
 		"role": role, "debt": debt, "pickups": pickups, "badges": badges, "title": title, "tallies": tallies,
+		"nemeses": nemeses, "jail": jail, "memos": memos,
 	}
 	# Write beside the save and swap it in, so a crash mid-write can't eat your character.
 	var tmp := file + ".tmp"
@@ -232,6 +239,9 @@ func reset() -> void:
 	badges = []
 	title = ""
 	tallies = {}
+	nemeses = []
+	jail = []
+	memos = 0
 	pep_t = 0.0
 	insured_t = 0.0
 	clout = 0
@@ -278,6 +288,9 @@ func load_character() -> void:
 	badges = d.get("badges", [])
 	title = str(d.get("title", ""))
 	tallies = d.get("tallies", {})
+	nemeses = d.get("nemeses", [])
+	jail = d.get("jail", [])
+	memos = int(d.get("memos", 0))
 
 
 # --- Gear -------------------------------------------------------------------------
@@ -492,7 +505,7 @@ static func perk_text(slot: int) -> String:
 ## An enemy went down. slot is the power that finished it (-1 = a teammate or the city).
 func enemy_down(kind: String, enemy_level: int, slot: int) -> void:
 	var clean := _since_broke > 4.0
-	var worth: float = {"thug": 1.0, "gunner": 1.2, "brute": 4.0, "boss": 20.0}.get(kind, 1.0)
+	var worth: float = {"thug": 1.0, "gunner": 1.2, "brute": 4.0, "boss": 20.0, "nemesis": 14.0}.get(kind, 1.0)
 	if slot >= 0:
 		train_power(Game.build["primary"], slot, worth * (1.5 if clean else 1.0))
 	add_clout(int(round((2.0 + enemy_level * 0.8) * worth * (1.0 + stat("clout") / 100.0))))
@@ -505,11 +518,11 @@ func enemy_down(kind: String, enemy_level: int, slot: int) -> void:
 
 ## Rolls what an enemy drops; {} for nothing.
 func roll_drop(kind: String, enemy_level: int) -> Dictionary:
-	var chance: float = {"thug": 0.13, "gunner": 0.16, "brute": 0.6, "boss": 1.0}.get(kind, 0.1)
+	var chance: float = {"thug": 0.13, "gunner": 0.16, "brute": 0.6, "boss": 1.0, "nemesis": 1.0}.get(kind, 0.1)
 	if rng.randf() > chance:
 		return {}
-	var rarity := roll_rarity({"brute": 2.0, "boss": 6.0}.get(kind, 1.0))
-	if kind == "boss" and rarity in ["common", "uncommon"]:
+	var rarity := roll_rarity({"brute": 2.0, "boss": 6.0, "nemesis": 6.0}.get(kind, 1.0))
+	if kind in ["boss", "nemesis"] and rarity in ["common", "uncommon"]:
 		rarity = "rare"
 	return make_item(enemy_level, rarity)
 
@@ -529,6 +542,51 @@ func notify(event: String, what := "", amount := 1) -> void:
 			finish_mission(m)
 		else:
 			mission_updated.emit(m)
+
+
+# --- Arch-nemeses -----------------------------------------------------------------
+
+## One nemesis from level 5, a second from level 12. New ones apply for the job right away.
+func ensure_nemeses() -> void:
+	var want := 0 if Game.level < Nemesis.UNLOCK else (1 if Game.level < Nemesis.SECOND else 2)
+	while nemeses.size() < want:
+		var taken: Array = jail.duplicate()
+		for n in nemeses:
+			taken.append(n["name"])
+		nemeses.append(Nemesis.roll(taken, rng))
+		_dirty = true
+
+
+## Who shows up next: someone you haven't met first, then whoever you've seen least.
+func next_nemesis() -> Dictionary:
+	ensure_nemeses()
+	var best := {}
+	for n in nemeses:
+		if best.is_empty() or int(n["met"]) < int(best["met"]):
+			best = n
+	return best
+
+
+## Beaten: they learn from it and come back different. The third time, it's jail.
+func nemesis_beaten(n: Dictionary, slot: int) -> bool:
+	n["beaten"] = int(n["beaten"]) + 1
+	n["learned"] = slot
+	n["learned_set"] = Game.build["primary"] if slot >= 0 else ""
+	memos += 1
+	tally("nemesis")
+	_dirty = true
+	if int(n["beaten"]) >= Nemesis.STRIKES:
+		nemeses.erase(n)
+		jail.append(n["name"])
+		tally("jailed")
+		ensure_nemeses()
+		return true
+	var left: Array = Nemesis.GADGETS.keys()
+	for g in n["gadgets"]:
+		left.erase(g)
+	if not left.is_empty():
+		(n["gadgets"] as Array).append(left[rng.randi_range(0, left.size() - 1)])
+	return false
 
 
 # --- Your role, your debt, your pockets, your badges --------------------------------

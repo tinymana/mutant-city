@@ -679,14 +679,82 @@ func _run() -> void:
 	Rpg.give_pickup("coffee")
 	hero.refresh_stats()
 
+	# The arch-nemesis: shows up at level 5, frames you, learns, and ends up in jail.
+	Rpg.reset()
+	hero.refresh_stats()
+	Rpg.ensure_nemeses()
+	check(Rpg.nemeses.is_empty(), "no nemesis before level 5")
+	game.level = 5
+	game.owed = 0
+	game.trust = 100.0
+	var foe := Rpg.next_nemesis()
+	check(not foe.is_empty() and director._roll_event() == "nemesis", "at level 5 %s shows up first" % foe.get("name", "?"))
+	for e in get_tree().get_nodes_in_group("enemies"):
+		e.queue_free()
+	await _frames(3)
+	var home := district.hero_spawn
+	for round_no in 3:
+		hero.downed = false
+		hero.max_hp = 999999.0
+		hero.hp = 999999.0
+		director.begin_event("nemesis")
+		await _frames(10)
+		var nm: Nemesis = director.nemesis
+		check(director.stage == "nemesis" and nm.is_inside_tree(), "round %d: %s" % [round_no + 1, Nemesis.title_of(nm.data)])
+		hero.global_position = nm.global_position + Vector3(0, 0.5, 10)
+		hero.velocity = Vector3.ZERO
+		if round_no == 0:
+			await _frames(90)
+			nm.pinned_cash = 0
+			game.owed = 0
+			nm._invoice_hit(hero.global_position, hero)
+			check(nm.pinned_total() == Nemesis.INVOICE and game.owed == Nemesis.INVOICE, "an invoice pins money on you")
+			var ride: Car = null
+			for c in district.cars:
+				if is_instance_valid(c) and not c.is_wreck and not c.cleared:
+					ride = c
+			nm._start_frame(ride)
+			nm.take_hit({"damage": nm.max_hp * 0.1, "source": hero, "slot": 0})
+			check(nm._wind <= 0.0 and not ride.is_wreck, "hitting them foils the frame-up")
+			nm._start_frame(ride)
+			nm._tick_frame(5.0)
+			check(ride.is_wreck and nm.pinned_total() > Nemesis.INVOICE, "a frame-up wrecks a car and blames you (%s)" % game.money(nm.pinned_total()))
+		nm.take_hit({"damage": nm.max_hp * 0.55, "source": hero, "slot": 1})
+		await _frames(5)
+		nm.take_hit({"damage": 999999.0, "source": hero, "slot": 1})
+		await _frames(5)
+		if round_no == 0:
+			check(game.owed == 0 and game.trust > 99.0, "beating them tears up everything they pinned on you (%s, %d%%)" % [game.money(game.owed), int(game.trust)])
+			check(int(foe["learned"]) == 1 and (foe["gadgets"] as Array).size() == 1, "they learn, and come back with a gadget (%s)" % str(foe["gadgets"]))
+		check(director.stage == "cleanup" and director._alive.is_empty(), "round %d is over" % (round_no + 1))
+	check(Rpg.jail.size() == 1 and Rpg.nemeses.size() == 1 and Rpg.nemeses[0]["name"] != Rpg.jail[0], "three strikes is jail, and %s takes the job" % Rpg.nemeses[0]["name"])
+	director.begin_event("nemesis")
+	await _frames(5)
+	director.nemesis._invoice_hit(hero.global_position, hero)
+	director._event_t = 9999.0
+	await _frames(5)
+	check(director.stage == "cleanup" and game.owed == Nemesis.INVOICE and int(Rpg.nemeses[0]["escaped"]) == 1, "if they get away, the bill stays")
+	game.owed = 0
+	game.trust = 100.0
+	hero.global_position = home
+	Rpg.reset()
+	Rpg.set_role("defender")
+	Rpg.give_item(Rpg.make_item(5, "rare", "suit"))
+	Rpg.equip(Rpg.bag[0])
+	Rpg.add_debt(12000)
+	Rpg.give_pickup("coffee")
+	game.level = 5
+	Rpg.ensure_nemeses()
+	hero.refresh_stats()
+
 	# Your character survives closing the game.
 	Rpg.add_clout(77)
-	var keep := [game.level, game.xp, Rpg.clout, Rpg.gear["suit"]["name"], Rpg.power_rank("fire", 0), Rpg.missions_finished, Rpg.role, Rpg.debt, int(Rpg.pickups.get("coffee", 0))]
+	var keep := [game.level, game.xp, Rpg.clout, Rpg.gear["suit"]["name"], Rpg.power_rank("fire", 0), Rpg.missions_finished, Rpg.role, Rpg.debt, int(Rpg.pickups.get("coffee", 0)), Rpg.nemeses[0]["name"]]
 	Rpg.save_character(true)
 	Rpg.reset()
 	check(game.level == 1 and Rpg.gear.is_empty(), "a reset character is empty")
 	Rpg.load_character()
-	check([game.level, game.xp, Rpg.clout, Rpg.gear["suit"]["name"], Rpg.power_rank("fire", 0), Rpg.missions_finished, Rpg.role, Rpg.debt, int(Rpg.pickups.get("coffee", 0))] == keep, "level, Clout, gear, ranks and missions load back (%s)" % str(keep))
+	check([game.level, game.xp, Rpg.clout, Rpg.gear["suit"]["name"], Rpg.power_rank("fire", 0), Rpg.missions_finished, Rpg.role, Rpg.debt, int(Rpg.pickups.get("coffee", 0)), Rpg.nemeses[0]["name"]] == keep, "level, Clout, gear, ranks and missions load back (%s)" % str(keep))
 	check(Rpg.is_upgrade(Rpg.make_item(40, "legendary", "suit")), "loaded gear still compares")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(Rpg.file))
 	for lvl in [1, 10, 60]:

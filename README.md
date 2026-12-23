@@ -63,3 +63,4 @@ Plays the whole loop headless (destruction, every power, patrol events, Big Mo, 
 - **Indoor jobs** (`job_site.gd`, `site_door.gd`, `breakable.gd`): contacts hand out indoor missions with a $250K security deposit. Break less, keep more.
 - **Pick-me-ups** (keys 1 to 4), including 20 seconds of insurance. **Badges** double as titles.
 - **Graphics** (`gfx.gd`): LOW, MEDIUM or HIGH in the pause menu; steps down by itself if the game runs slowly.
+- **Arch-nemesis** (`nemesis.gd`): from level 5 (a second at 12). Throws invoices, frames you for wrecks, learns the power that beat them and returns with a gadget. Three defeats is jail. Win and the phony charges are torn up; let them leave and you keep the bill.
