@@ -25,7 +25,7 @@ func setup(d: District, street_x: Array[float], street_z: Array[float]) -> void:
 	district = d
 	_xs = street_x
 	_zs = street_z
-	target_count = int(round(12.0 * float({"financial": 1.25, "midtown": 1.25, "uptown": 1.0, "docks": 0.7, "oldquarter": 0.6}.get(d.style_id, 1.0))))
+	target_count = int(round(26.0 * float({"financial": 1.25, "midtown": 1.25, "uptown": 1.0, "docks": 0.7, "oldquarter": 0.6}.get(d.style_id, 1.0))))
 	base_count = target_count
 	for k in target_count:
 		spawn(k)

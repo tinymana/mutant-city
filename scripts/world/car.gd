@@ -43,13 +43,17 @@ func setup(rng: RandomNumberGenerator) -> void:
 	add_child(cs)
 	_body = Node3D.new()
 	add_child(_body)
-	Comic.box(_body, Vector3(2.0, 0.8, 4.3), color, Vector3(0, 0.65, 0))
-	Comic.box(_body, Vector3(1.8, 0.7, 2.2), color.lightened(0.1), Vector3(0, 1.4, -0.2))
-	Comic.box(_body, Vector3(1.84, 0.5, 2.0), Color(0.55, 0.8, 0.95), Vector3(0, 1.42, -0.2), false)
+	var pieces: Array = [
+		{"size": Vector3(2.0, 0.8, 4.3), "pos": Vector3(0, 0.65, 0), "color": color},
+		{"size": Vector3(1.8, 0.7, 2.2), "pos": Vector3(0, 1.4, -0.2), "color": color.lightened(0.1)},
+		{"size": Vector3(1.84, 0.5, 2.0), "pos": Vector3(0, 1.42, -0.2), "color": Color(0.55, 0.8, 0.95)},
+	]
 	if _taxi:
-		Comic.box(_body, Vector3(0.7, 0.3, 0.4), Color(1, 1, 1), Vector3(0, 1.9, -0.2))
+		pieces.append({"size": Vector3(0.7, 0.3, 0.4), "pos": Vector3(0, 1.9, -0.2), "color": Color(1, 1, 1)})
 	for w in [Vector3(-0.95, 0.38, 1.35), Vector3(0.95, 0.38, 1.35), Vector3(-0.95, 0.38, -1.35), Vector3(0.95, 0.38, -1.35)]:
-		Comic.box(_body, Vector3(0.35, 0.76, 0.76), Comic.INK.lightened(0.1), w)
+		pieces.append({"size": Vector3(0.35, 0.76, 0.76), "pos": w, "color": Comic.INK.lightened(0.1)})
+	# One mesh per car: a street full of them stays cheap to draw.
+	Comic.merged(_body, pieces)
 	add_lights(2.0, 2.15, 0.72)
 
 

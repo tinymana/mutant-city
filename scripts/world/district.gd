@@ -1,6 +1,6 @@
 class_name District
 extends Node3D
-## Builds one procedurally generated district of the island: a 5 x 2 grid of city blocks
+## Builds one procedurally generated district of the island: an 8 x 4 grid of city blocks
 ## with destructible buildings, parked cars, a plaza with a relief shelter, residents and a
 ## skyline beyond. A style from Island.DISTRICTS sets the look (heights, facades, glass,
 ## signage, trees, lanterns, the harbor, who lives there). Same seed, same district.
@@ -9,8 +9,8 @@ signal floors_lost(count: int)
 
 const BLOCK := 34.0
 const STREET := 16.0
-const COLS := 5
-const ROWS := 2
+const COLS := 8
+const ROWS := 4
 
 const FACADES := [
 	Color(0.72, 0.36, 0.28), Color(0.82, 0.62, 0.45), Color(0.55, 0.52, 0.62), Color(0.42, 0.5, 0.62),
@@ -33,6 +33,8 @@ var style_id := "docks"
 var style: Dictionary = {}
 var _far_mats := {}
 var plaza_index := 7
+## Green blocks besides the main plaza.
+var _parks: Array = []
 var _tower_blocks: Array = []
 var traffic: Traffic
 var craters: Array[Crater] = []
@@ -56,7 +58,7 @@ func generate(seed_value: int, district_style := "docks") -> void:
 	for x in street_x:
 		for z in street_z:
 			intersections.append(Vector3(x, 0, z))
-	plaza_index = rng.randi_range(1, COLS - 2) + COLS * rng.randi_range(0, 1)
+	plaza_index = rng.randi_range(1, COLS - 2) + COLS * rng.randi_range(1, ROWS - 2)
 	# Whole blocks given over to skyscrapers.
 	_tower_blocks.clear()
 	var sk: Vector2i = style.get("skyscrapers", Vector2i(0, 0))
@@ -69,8 +71,10 @@ func generate(seed_value: int, district_style := "docks") -> void:
 		var t: int = picks[k]
 		picks[k] = picks[j]
 		picks[j] = t
+	want = int(round(want * COLS * ROWS / 10.0))
 	for k in mini(want, picks.size()):
 		_tower_blocks.append(picks[k])
+	_parks = picks.slice(want, want + 2)
 	for j in ROWS:
 		for i in COLS:
 			var c := Vector3(-inner_w * 0.5 + BLOCK * 0.5 + i * (BLOCK + STREET), 0, -inner_d * 0.5 + BLOCK * 0.5 + j * (BLOCK + STREET))
@@ -85,6 +89,12 @@ func generate(seed_value: int, district_style := "docks") -> void:
 	_skyline()
 	_bounds()
 	add_child(Debris.new())
+	for b in buildings:
+		b.make_proxy()
+	for c in cars:
+		Comic.only_near(c, 130.0)
+	for p in props:
+		Comic.only_near(p, 110.0)
 	traffic = Traffic.new()
 	traffic.name = "Traffic"
 	add_child(traffic)
@@ -132,6 +142,9 @@ func _block(c: Vector3, plaza: bool, index: int) -> void:
 	body.add_child(cs)
 	Comic.textured(Comic.box(body, Vector3(BLOCK, 0.3, BLOCK), Color(0.62, 0.6, 0.66), Vector3(0, 0.15, 0)), 2)
 	_street_furniture(c, index, plaza)
+	if index in _parks:
+		_park(c, index)
+		return
 	if plaza:
 		_plaza(c, index)
 		return
@@ -208,6 +221,39 @@ func _spawn_clear(p: Vector3) -> bool:
 		if q.distance_to(a + ab * t) < r:
 			return false
 	return true
+
+
+## A neighborhood park: grass, trees, a pond and somewhere to sit.
+func _park(c: Vector3, index: int) -> void:
+	Comic.textured(Comic.box(self, Vector3(BLOCK - 5, 0.12, BLOCK - 5), Color(0.31, 0.56, 0.33), c + Vector3(0, 0.36, 0), false), 3)
+	var path := Color(0.76, 0.68, 0.54)
+	Comic.merged(self, [
+		{"size": Vector3(2.2, 0.04, BLOCK - 5), "pos": c + Vector3(0, 0.44, 0), "color": path},
+		{"size": Vector3(BLOCK - 5, 0.04, 2.2), "pos": c + Vector3(0, 0.445, 0), "color": path},
+	], false)
+	var pond := MeshInstance3D.new()
+	var pm := CylinderMesh.new()
+	pm.top_radius = 4.2
+	pm.bottom_radius = 4.2
+	pm.height = 0.06
+	pm.radial_segments = 24
+	pond.mesh = pm
+	pond.material_override = Comic.scenery("water")
+	pond.position = c + Vector3(7.5, 0.46, 7.5)
+	add_child(pond)
+	for k in 14:
+		var p := Vector3(rng.randf_range(-13, 13), 0.4, rng.randf_range(-13, 13))
+		if absf(p.x) < 2.2 or absf(p.z) < 2.2 or Vector2(p.x - 7.5, p.z - 7.5).length() < 5.6:
+			continue
+		_prop("tree", c + p, rng.randf() * TAU, index)
+	for p in [Vector3(-3, 0.4, 5), Vector3(3, 0.4, -5), Vector3(-5, 0.4, -3), Vector3(3, 0.4, 3)]:
+		_prop("bench", c + p, rng.randf() * TAU, index)
+	for k in 5:
+		var civ := Civilian.new()
+		add_child(civ)
+		civ.position = c + Vector3(rng.randf_range(-10, 10), 0.6, rng.randf_range(-1, 1))
+		civ.setup(rng, false, style.get("outfits", []))
+		civilians.append(civ)
 
 
 func _plaza(c: Vector3, index: int) -> void:
@@ -380,12 +426,12 @@ func _lanterns(street_x: Array[float], street_z: Array[float], inner_w: float, i
 	var glows: Array = []
 	var colors := [Color(0.95, 0.2, 0.15), Color(1.0, 0.55, 0.15), Color(1.0, 0.8, 0.25)]
 	for x in street_x:
-		for k in 9:
-			var z := -inner_d * 0.5 + 6.0 + k * (inner_d - 12.0) / 8.0
+		for k in int(inner_d / 9.5):
+			var z := -inner_d * 0.5 + 6.0 + k * (inner_d - 12.0) / (int(inner_d / 9.5) - 1.0)
 			_lantern_string(Vector3(x - STREET * 0.5, 0, z), Vector3(x + STREET * 0.5, 0, z), pieces, glows, colors)
 	for z in street_z:
-		for k in 16:
-			var x := -inner_w * 0.5 + 6.0 + k * (inner_w - 12.0) / 15.0
+		for k in int(inner_w / 15.0):
+			var x := -inner_w * 0.5 + 6.0 + k * (inner_w - 12.0) / (int(inner_w / 15.0) - 1.0)
 			_lantern_string(Vector3(x, 0, z - STREET * 0.5), Vector3(x, 0, z + STREET * 0.5), pieces, glows, colors)
 	Comic.merged(self, pieces)
 	Comic.merged(self, glows)

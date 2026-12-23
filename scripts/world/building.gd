@@ -375,6 +375,7 @@ func ruin_from(i: int) -> void:
 			f.set_destroyed(true)
 			f.set_meta("doomed", true)
 			_rubble_amount += 1
+	_drop_proxy()
 	_rubble_shown = _rubble_amount
 	_roof.visible = false
 	_set_roof_solid(false)
@@ -385,6 +386,51 @@ func _set_roof_solid(on: bool) -> void:
 	for r in roof_props:
 		if is_instance_valid(r) and not r.broken:
 			r.collision_layer = Combat.PROPS if on else 0
+
+
+## From far away a building is one simple mesh instead of dozens. The first scratch
+## switches it back to the real thing for good.
+const NEAR := 95.0
+var _proxy: MeshInstance3D
+
+
+func make_proxy() -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_custom_format(0, SurfaceTool.CUSTOM_RGBA_FLOAT)
+	var hold := Node3D.new()
+	var shell: Array = []
+	for f in floors:
+		shell.append({"size": f.size, "pos": f.position, "color": f.base_color})
+	st.append_from(Comic.merged(hold, shell, false).mesh, 0, Transform3D.IDENTITY)
+	hold.free()
+	for f in floors:
+		for c in f.get_children():
+			if c is MeshInstance3D and c != f.mesh and (c as MeshInstance3D).mesh is ArrayMesh:
+				st.append_from((c as MeshInstance3D).mesh, 0, f.transform)
+	for c in _roof.get_children():
+		if c is MeshInstance3D:
+			st.append_from((c as MeshInstance3D).mesh, 0, _roof.transform)
+	_proxy = MeshInstance3D.new()
+	_proxy.mesh = st.commit()
+	_proxy.material_override = Comic.merged_material(false)
+	_proxy.visibility_range_begin = NEAR
+	_proxy.visibility_range_begin_margin = 6.0
+	for f in floors:
+		Comic.only_near(f, NEAR)
+	Comic.only_near(_roof, NEAR)
+	add_child(_proxy)
+	changed.connect(_drop_proxy)
+
+
+func _drop_proxy() -> void:
+	if _proxy == null:
+		return
+	_proxy.queue_free()
+	_proxy = null
+	for f in floors:
+		Comic.only_near(f, 0.0)
+	Comic.only_near(_roof, 0.0)
 
 
 ## People caught under a collapse: some get trapped in the rubble until somebody digs.

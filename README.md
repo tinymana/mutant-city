@@ -7,7 +7,7 @@ A 4–8 player co-op PvE superhero game from Tiny Mana Studios. Roll random muta
 
 ## Phase 1: vertical slice (playable now)
 
-One procedurally built district, "The Docks": a 5 × 2 grid of city blocks by the harbor.
+One procedurally built district, "The Docks": an 8 × 4 grid of city blocks by the harbor.
 
 - **Mutation roll:** power set, travel power (inherited, or earned at level 2), origin and quirk
 - **Four power sets,** three powers each: Fire, Kinetic, Gravity, Ice/Water
@@ -64,3 +64,6 @@ Plays the whole loop headless (destruction, every power, patrol events, Big Mo, 
 - **Pick-me-ups** (keys 1 to 4), including 20 seconds of insurance. **Badges** double as titles.
 - **Graphics** (`gfx.gd`): LOW, MEDIUM or HIGH in the pause menu; steps down by itself if the game runs slowly.
 - **Arch-nemesis** (`nemesis.gd`): from level 5 (a second at 12). Throws invoices, frames you for wrecks, learns the power that beat them and returns with a gadget. Three defeats is jail. Win and the phony charges are torn up; let them leave and you keep the bill.
+- **Crumbling concrete** (`crumble.gd`, `debris.gd`): hits knock out sub-meter blocks around the impact. Holes show the rooms inside and you can fly through them. A floor falls when under 42% of its walls stand.
+- **More to break**: roof water towers and billboards (`roof_prop.gd`), street craters (`crater.gd`), and wrecks whose gas tanks go off.
+- **A city that remembers** (`city_pulse.gd`): shops close, people end up in tents, mood moves prices, crowds and crime. Damage is still there tomorrow; night crews fix about a third of it.

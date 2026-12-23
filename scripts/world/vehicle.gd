@@ -69,31 +69,33 @@ func _build(rng: RandomNumberGenerator, size: Vector3) -> void:
 	add_child(cs)
 	_body = Node3D.new()
 	add_child(_body)
+	var pieces: Array = []
 	if kind == "bus":
 		var stripe: Color = [Color(0.15, 0.45, 0.85), Color(0.9, 0.25, 0.25), Color(0.2, 0.65, 0.4)][rng.randi_range(0, 2)]
 		var shell := Color(0.95, 0.94, 0.9)
-		Comic.box(_body, Vector3(2.7, 2.5, 11.0), shell, Vector3(0, 1.55, 0))
-		Comic.box(_body, Vector3(2.74, 0.35, 11.04), stripe, Vector3(0, 0.75, 0), false)
-		Comic.box(_body, Vector3(2.76, 0.8, 9.6), Color(0.45, 0.72, 0.9), Vector3(0, 2.05, -0.4), false)
-		Comic.box(_body, Vector3(2.3, 0.9, 0.06), Color(0.45, 0.72, 0.9), Vector3(0, 2.0, 5.52), false)
-		Comic.box(_body, Vector3(1.6, 0.35, 0.1), Comic.INK, Vector3(0, 2.75, 5.55), false)
-		Comic.box(_body, Vector3(2.6, 0.12, 10.6), stripe.darkened(0.2), Vector3(0, 2.86, 0), false)
+		pieces.append({"size": Vector3(2.7, 2.5, 11.0), "color": shell, "pos": Vector3(0, 1.55, 0)})
+		pieces.append({"size": Vector3(2.74, 0.35, 11.04), "color": stripe, "pos": Vector3(0, 0.75, 0)})
+		pieces.append({"size": Vector3(2.76, 0.8, 9.6), "color": Color(0.45, 0.72, 0.9), "pos": Vector3(0, 2.05, -0.4)})
+		pieces.append({"size": Vector3(2.3, 0.9, 0.06), "color": Color(0.45, 0.72, 0.9), "pos": Vector3(0, 2.0, 5.52)})
+		pieces.append({"size": Vector3(1.6, 0.35, 0.1), "color": Comic.INK, "pos": Vector3(0, 2.75, 5.55)})
+		pieces.append({"size": Vector3(2.6, 0.12, 10.6), "color": stripe.darkened(0.2), "pos": Vector3(0, 2.86, 0)})
 		for z in [-3.8, 0.4, 3.8]:
 			for x in [-1.3, 1.3]:
-				Comic.box(_body, Vector3(0.35, 0.9, 0.9), Comic.INK.lightened(0.1), Vector3(x, 0.45, z))
+				pieces.append({"size": Vector3(0.35, 0.9, 0.9), "color": Comic.INK.lightened(0.1), "pos": Vector3(x, 0.45, z)})
 		add_lights(2.7, 5.5, 0.85)
 	else:
 		var paint: Color = COLORS[rng.randi_range(0, COLORS.size() - 1)]
-		Comic.box(_body, Vector3(0.3, 0.7, 0.7), Comic.INK.lightened(0.1), Vector3(0, 0.38, 0.8))
-		Comic.box(_body, Vector3(0.3, 0.7, 0.7), Comic.INK.lightened(0.1), Vector3(0, 0.38, -0.8))
-		Comic.box(_body, Vector3(0.45, 0.4, 1.6), Comic.INK.lightened(0.2), Vector3(0, 0.7, 0))
-		Comic.box(_body, Vector3(0.55, 0.35, 0.7), paint, Vector3(0, 0.95, 0.35))
+		pieces.append({"size": Vector3(0.3, 0.7, 0.7), "color": Comic.INK.lightened(0.1), "pos": Vector3(0, 0.38, 0.8)})
+		pieces.append({"size": Vector3(0.3, 0.7, 0.7), "color": Comic.INK.lightened(0.1), "pos": Vector3(0, 0.38, -0.8)})
+		pieces.append({"size": Vector3(0.45, 0.4, 1.6), "color": Comic.INK.lightened(0.2), "pos": Vector3(0, 0.7, 0)})
+		pieces.append({"size": Vector3(0.55, 0.35, 0.7), "color": paint, "pos": Vector3(0, 0.95, 0.35)})
 		# The rider: jacket, legs, a helmet that hides the face.
 		var jacket: Color = [Color(0.15, 0.15, 0.18), Color(0.55, 0.2, 0.15), Color(0.2, 0.3, 0.55)][rng.randi_range(0, 2)]
-		Comic.box(_body, Vector3(0.5, 0.65, 0.35), jacket, Vector3(0, 1.4, -0.15)).rotation.x = 0.35
-		Comic.box(_body, Vector3(0.55, 0.3, 0.7), Color(0.2, 0.22, 0.3), Vector3(0, 1.0, -0.25))
-		Comic.box(_body, Vector3(0.36, 0.36, 0.4), paint.lightened(0.15), Vector3(0, 1.88, 0.0))
-		Comic.box(_body, Vector3(0.3, 0.12, 0.05), Color(0.2, 0.25, 0.35), Vector3(0, 1.88, 0.21), false)
+		pieces.append({"size": Vector3(0.5, 0.65, 0.35), "color": jacket, "pos": Vector3(0, 1.4, -0.15), "rot": Vector3(0.35, 0, 0)})
+		pieces.append({"size": Vector3(0.55, 0.3, 0.7), "color": Color(0.2, 0.22, 0.3), "pos": Vector3(0, 1.0, -0.25)})
+		pieces.append({"size": Vector3(0.36, 0.36, 0.4), "color": paint.lightened(0.15), "pos": Vector3(0, 1.88, 0.0)})
+		pieces.append({"size": Vector3(0.3, 0.12, 0.05), "color": Color(0.2, 0.25, 0.35), "pos": Vector3(0, 1.88, 0.21)})
+	Comic.merged(_body, pieces)
 
 
 func take_hit(info: Dictionary) -> void:

@@ -112,7 +112,7 @@ func spawn_ambient(kind := "") -> void:
 		"help":
 			var civ := Civilian.new()
 			district.add_child(civ)
-			civ.global_position = district.random_street_point() + Vector3(randf_range(-3, 3), 0.4, randf_range(-3, 3))
+			civ.global_position = _nearby_corner() + Vector3(randf_range(-3, 3), 0.4, randf_range(-3, 3))
 			civ.setup(district.rng, true, district.style.get("outfits", []))
 			civ.set_hurt()
 			district.civilians.append(civ)
@@ -121,7 +121,7 @@ func spawn_ambient(kind := "") -> void:
 			var options: Array = []
 			for b in district.buildings:
 				for f in b.floors:
-					if f.state == 0 and f.index >= 1 and not f.burning:
+					if f.state == 0 and f.index >= 1 and not f.burning and b.global_position.distance_to(hero.global_position) < 140.0:
 						options.append(f)
 			if options.is_empty():
 				return
@@ -135,11 +135,22 @@ func spawn_ambient(kind := "") -> void:
 		"hydrant":
 			var hs: Array = []
 			for p in district.props:
-				if p.kind == "hydrant" and not p.broken:
+				if p.kind == "hydrant" and not p.broken and p.global_position.distance_to(hero.global_position) < 140.0:
 					hs.append(p)
 			if not hs.is_empty():
 				(hs[randi_range(0, hs.size() - 1)] as Prop).take_hit({"damage": 9999.0, "point": Vector3.ZERO})
 	changed.emit()
+
+
+## Of a few random corners, the one closest to the hero (but not on top of them).
+func _nearby_corner() -> Vector3:
+	var best := district.random_street_point()
+	for k in 5:
+		var p := district.random_street_point()
+		var d := p.distance_to(hero.global_position)
+		if d > 22.0 and (d < best.distance_to(hero.global_position) or best.distance_to(hero.global_position) < 22.0):
+			best = p
+	return best
 
 
 ## Fires left alone spread their damage into the floor.

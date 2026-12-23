@@ -8,7 +8,7 @@ signal team_changed
 signal site_opened(site: JobSite)
 signal site_closed
 
-const HEROES := 5
+const HEROES := 8
 const TEAM_MAX := 3
 const TEAM_REACH := 14.0
 

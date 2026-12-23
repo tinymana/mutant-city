@@ -12,6 +12,7 @@ signal changed
 var hospital_time := 95.0
 const PER_FLOOR := 3
 const NIGHT_CREWS := 0.35
+const GRID := "8x4"
 
 var district: District
 var hero: Hero
@@ -56,7 +57,7 @@ func start() -> void:
 
 func _restore() -> void:
 	var c: Dictionary = Rpg.city.get(district.style_id, {})
-	if c.is_empty() or int(c.get("seed", 0)) != Game.district_seed:
+	if c.is_empty() or int(c.get("seed", 0)) != Game.district_seed or str(c.get("grid", "")) != GRID:
 		return
 	mood = float(c.get("mood", 70.0))
 	var nights := maxi(0, int(Game.career.get("day", 0)) - int(c.get("day", 0)))
@@ -107,7 +108,7 @@ func remember() -> void:
 				holes.append([f.index, int((1.0 - f.hp / f.max_hp) * 60.0)])
 		if from < b.floors.size() or not holes.is_empty():
 			ruins[str(i)] = [from, holes]
-	Rpg.city[district.style_id] = {"seed": Game.district_seed, "day": int(Game.career.get("day", 0)), "mood": mood, "ruins": ruins, "closed": closed.duplicate(), "displaced": displaced}
+	Rpg.city[district.style_id] = {"grid": GRID, "seed": Game.district_seed, "day": int(Game.career.get("day", 0)), "mood": mood, "ruins": ruins, "closed": closed.duplicate(), "displaced": displaced}
 	Rpg._dirty = true
 
 
@@ -228,8 +229,9 @@ func _crowd() -> void:
 		i += 1
 		if not is_instance_valid(c) or c.trapped or c.saved or c.held or c.avatar.ragdolling:
 			continue
-		var out := float(i % 20) / 20.0 < share
-		if c.visible != out and c.global_position.distance_to(hero.global_position) > 30.0:
+		var far := c.global_position.distance_to(hero.global_position)
+		var out := float(i % 20) / 20.0 < share and far < 115.0
+		if c.visible != out and (far > 30.0):
 			c.visible = out
 			c.process_mode = Node.PROCESS_MODE_INHERIT if out else Node.PROCESS_MODE_DISABLED
 			c.collision_layer = Combat.CIVILIANS if out else 0

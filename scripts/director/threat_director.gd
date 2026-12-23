@@ -284,7 +284,7 @@ func _crew_target() -> int:
 
 
 func _crew_base() -> int:
-	return 3 + int(threat / 25.0)
+	return 6 + int(threat / 20.0)
 
 
 ## A crew of 3-5 on a corner away from the hero: thugs, maybe gunners, maybe a brute.

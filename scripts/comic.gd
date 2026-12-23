@@ -381,6 +381,15 @@ static func merged(parent: Node3D, pieces: Array, outline := true) -> MeshInstan
 	return mi
 
 
+## Everything under a node stops drawing past a distance (small things nobody can see).
+static func only_near(node: Node, dist: float) -> void:
+	if node is GeometryInstance3D:
+		(node as GeometryInstance3D).visibility_range_end = dist
+		(node as GeometryInstance3D).visibility_range_end_margin = 6.0
+	for c in node.get_children():
+		only_near(c, dist)
+
+
 static func box(parent: Node3D, size: Vector3, color: Color, pos := Vector3.ZERO, outline := true) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var mesh := BoxMesh.new()

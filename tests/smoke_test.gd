@@ -52,7 +52,7 @@ func _run() -> void:
 	var director: ThreatDirector = main.director
 	check(district.buildings.size() >= 25, "district has buildings (%d)" % district.buildings.size())
 	check(district.cars.size() >= 10, "district has parked cars (%d)" % district.cars.size())
-	check(district.intersections.size() == 18, "street grid has 18 intersections")
+	check(district.intersections.size() == 45, "street grid has 45 intersections")
 	check(hero.is_on_floor() or hero.global_position.y < 3.0, "hero stands in the plaza")
 	check(district.props.size() >= 120, "street furniture placed (%d props)" % district.props.size())
 	var prop: Prop = district.props[0]
