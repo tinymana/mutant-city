@@ -143,7 +143,7 @@ func _physics_process(delta: float) -> void:
 	if teamed and global_position.distance_to(hero.global_position) > (75.0 if foe else 45.0):
 		_drop_in()
 		return
-	flying = far > 26.0 or to.y > 2.5 or (teamed and hero.flying) or (flying and not is_on_floor() and to.y > -1.0 and far > 3.0)
+	flying = global_position.x < 2000.0 and (far > 26.0 or to.y > 2.5 or (teamed and hero.flying) or (flying and not is_on_floor() and to.y > -1.0 and far > 3.0))
 	var want := Vector3.ZERO
 	if _busy <= 0.0:
 		if flying:

@@ -5,6 +5,8 @@ extends CanvasLayer
 ## plus the pause menu and the end-of-issue debrief.
 
 var _gfx: Button
+var _pickups: Array[Dictionary] = []
+var _site_title := ""
 var main: Node
 var hero: Hero
 var _event_title: Label
@@ -70,6 +72,7 @@ func _ready() -> void:
 	_build_caption(root)
 	_build_health(root)
 	_build_slots(root)
+	_build_pickups(root)
 	_build_prompt(root)
 	_build_repair(root)
 	_build_crosshair(root)
@@ -123,6 +126,24 @@ func bind(m: Node) -> void:
 	Game.repaid.connect(_on_repaid)
 	Game.headline.connect(show_caption)
 	Rpg.feed.connect(add_feed)
+	Rpg.debt_changed.connect(func(_d: int) -> void:
+		_on_xp(Game.xp, Game.level, Game.xp_needed())
+		_on_trust(Game.trust))
+	Rpg.badge_earned.connect(func(b: Dictionary) -> void:
+		_pop("NEW BADGE!")
+		show_caption("\"%s\": %s." % [b["name"], b["text"]], 6.0))
+	Rpg.changed.connect(_update_pickups)
+	Rpg.changed.connect(_name_line)
+	Game.covered.connect(func(amount: int, what: String, pos: Vector3) -> void:
+		wreck.add(amount, what)
+		Comic.sfx(get_tree(), pos + Vector3.UP * 2.5, "COVERED!", Color(0.6, 0.88, 1.0), 64))
+	m.life.site_opened.connect(_on_site_opened)
+	m.life.site_closed.connect(_on_site_closed)
+	_update_pickups()
+	if Rpg.role == "":
+		get_tree().create_timer(6.0).timeout.connect(func() -> void: show_caption("Pick your hero role: press I and open ROLE. The first one is free.", 7.0))
+	if Rpg.debt > 0:
+		add_feed("You owe the city %s. City jobs pay it down." % Game.money(Rpg.debt), Color(1.0, 0.6, 0.45))
 	Rpg.changed.connect(_update_missions)
 	Rpg.mission_updated.connect(func(_m: Dictionary) -> void: _update_missions())
 	Rpg.mission_done.connect(_on_mission_done)
@@ -139,7 +160,7 @@ func bind(m: Node) -> void:
 	for i in hero.powers.slots.size():
 		_slots[i]["name"].text = hero.powers.slots[i]["name"]
 	_slots[3]["name"].text = Game.MOVEMENTS[Game.build["movement"]]["name"] if Game.build["movement"] != "none" else "Earn at LV %d" % Game.TRAVEL_LEVEL
-	_hp_label.text = Game.build_line()
+	_name_line()
 
 
 func _process(delta: float) -> void:
@@ -177,7 +198,20 @@ func _process(delta: float) -> void:
 		_set_cooldown(_slots[3], mf)
 	if _boss and is_instance_valid(_boss) and not _boss.dead:
 		_event_bar.value = _boss.hp / _boss.max_hp
-	if main and main.director.stage == "patrol":
+	for i in _pickups.size():
+		var on := Rpg.pep_t if i == 2 else (Rpg.insured_t if i == 3 else 0.0)
+		if on > 0.0:
+			_pickups[i]["label"].text = "%s  %ds" % [Rpg.PICKUPS[Rpg.PICKUP_ORDER[i]]["name"], int(ceil(on))]
+			_pickups[i]["on"] = true
+		elif _pickups[i]["on"]:
+			_pickups[i]["on"] = false
+			_update_pickups()
+	if main and main.life.site:
+		var st: JobSite = main.life.site
+		_event_bar.value = st.left_fraction()
+		_event_bar.add_theme_stylebox_override("fill", _fill_style(UIKit.RED.lerp(Color(0.35, 0.85, 0.45), st.left_fraction())))
+		_event_sub.text = ("Deposit left: %s of %s" % [Game.money(st.deposit - st.spent), Game.money(st.deposit)]) if st.spent <= st.deposit else "Over by %s!" % Game.money(st.spent - st.deposit)
+	elif main and main.director.stage == "patrol":
 		# On patrol the bar shows the district's threat level.
 		var th: float = main.director.threat
 		_event_bar.value = th / 100.0
@@ -211,7 +245,7 @@ func _on_trust(t: float) -> void:
 	_trust_bar.value = t / 100.0
 	_trust_bar.add_theme_stylebox_override("fill", _fill_style(UIKit.RED.lerp(Color(0.36, 0.86, 0.42), t / 100.0)))
 	var hurt := int(Game.stats.get("residents_hurt", 0))
-	_trust_label.text = "TRUST %d%%" % int(round(t)) + ("   ·   OWED %s" % Game.money(Game.owed) if Game.owed > 0 else "") + ("   ·   HURT %d" % hurt if hurt > 0 else "")
+	_trust_label.text = "TRUST %d%%" % int(round(t)) + ("   ·   OWED %s" % Game.money(Game.owed) if Game.owed > 0 else "") + ("   ·   HURT %d" % hurt if hurt > 0 else "") + ("   ·   DEBT %s" % Game.money(Rpg.debt) if Rpg.debt > 0 else "")
 
 
 func _on_collateral(amount: int, what: String, pos: Vector3) -> void:
@@ -364,6 +398,70 @@ func _build_party(root: Control) -> void:
 	root.add_child(_party)
 
 
+## Who you are, at a glance: your role and powers.
+func _name_line() -> void:
+	var who := Game.hero_name().to_upper()
+	var bits: Array[String] = []
+	if who != "":
+		bits.append(who)
+	if Rpg.role != "":
+		bits.append(String(Roles.LIST[Rpg.role]["name"]))
+	bits.append(Game.POWER_SETS[Game.build["primary"]]["name"])
+	if Game.build["movement"] != "none":
+		bits.append(Game.MOVEMENTS[Game.build["movement"]]["name"])
+	_hp_label.text = " · ".join(bits)
+
+
+func _build_pickups(root: Control) -> void:
+	var row := HBoxContainer.new()
+	row.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	row.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	row.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	row.position.y = -140
+	row.add_theme_constant_override("separation", 14)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(row)
+	for i in Rpg.PICKUP_ORDER.size():
+		var p := UIKit.pad(UIKit.panel(UIKit.NIGHT), 12, 6)
+		p.custom_minimum_size = Vector2(150, 0)
+		p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(p)
+		var l := UIKit.label("", 19, Rpg.PICKUPS[Rpg.PICKUP_ORDER[i]]["color"])
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		p.add_child(l)
+		_pickups.append({"panel": p, "label": l, "on": false})
+
+
+func _update_pickups() -> void:
+	for i in _pickups.size():
+		if _pickups[i]["on"]:
+			continue
+		var id: String = Rpg.PICKUP_ORDER[i]
+		var n := int(Rpg.pickups.get(id, 0))
+		_pickups[i]["label"].text = "%d  %s ×%d" % [i + 1, Rpg.PICKUPS[id]["name"], n]
+		(_pickups[i]["panel"] as Control).modulate.a = 1.0 if n > 0 else 0.45
+
+
+func _on_site_opened(st: JobSite) -> void:
+	_site_title = _event_title.text
+	_event_title.text = st.theme["name"]
+	# The city can wait a few minutes: no new trouble outside while you're in here.
+	main.director.set_process(false)
+	_repair_box.visible = false
+	_boss = null
+	_pop("WATCH THE FURNITURE!")
+	show_caption("You left a %s deposit at the door. What you break comes out of it. Find %s." % [Game.money(st.deposit), st.theme["boss"]], 8.0)
+	st.finished.connect(func(r: Dictionary) -> void:
+		_pop("GRADE %s: %s" % [r["grade"], r["text"]])
+		show_caption("Broke %s of a %s deposit. %s" % [Game.money(r["spent"]), Game.money(r["deposit"]), "The extra goes on your City Debt." if r["over"] > 0 else "The rest is your bonus."], 8.0))
+
+
+func _on_site_closed() -> void:
+	main.director.set_process(true)
+	_repair_box.visible = true
+	_event_title.text = _site_title
+
+
 func _update_party() -> void:
 	for c in _party.get_children():
 		_party.remove_child(c)
@@ -389,7 +487,7 @@ func _build_hint(root: Control) -> void:
 	_hint_box.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	_hint_box.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_hint_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_hint_box.position.y = -150
+	_hint_box.position.y = -204
 	_hint_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hint_box.visible = false
 	root.add_child(_hint_box)
@@ -547,7 +645,7 @@ func _build_prompt(root: Control) -> void:
 	_prompt_box.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	_prompt_box.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_prompt_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_prompt_box.position.y = -150
+	_prompt_box.position.y = -204
 	_prompt_box.custom_minimum_size = Vector2(440, 0)
 	_prompt_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_prompt_box)
@@ -618,7 +716,7 @@ func _build_pause(root: Control) -> Control:
 		"Powers cost endurance (blue bar) · Flying: Shift afterburner, Ctrl barrel roll\n" +
 		"Careful! What YOU break costs trust until you fix it (rebuild, clear, help up)\n" +
 		"F movement power · E talk or work (hold) · R radio (find trouble)\n" +
-		"I hero sheet: gear, powers, missions · G team up with a nearby hero\n" +
+		"1-4 pick-me-ups · I hero sheet: role, gear, missions · G team up\n" +
 		"Esc pause · Controller supported", 20, UIKit.INK, false)
 	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(help)
@@ -727,6 +825,7 @@ func _on_health(hp: float, max_hp: float) -> void:
 func _on_xp(xp: int, level: int, needed: int) -> void:
 	_xp_bar.value = float(xp) / maxf(1.0, needed)
 	_xp_label.text = "LV %d" % level
+	_xp_bar.add_theme_stylebox_override("fill", _fill_style(Color(1.0, 0.45, 0.35) if Rpg.debt > 0 else UIKit.GOLD))
 	_xp_bar.tooltip_text = "%d / %d XP" % [xp, needed]
 
 
@@ -794,6 +893,9 @@ func _update_jobs() -> void:
 	var crew := d.nearest_crew()
 	if crew != Vector3.ZERO and ev == Vector3.ZERO:
 		lines.append("⚔ RED HAND CREW  %s" % _direction(crew))
+	var dr: SiteDoor = main.life.door
+	if dr and is_instance_valid(dr):
+		lines.append("★ INDOOR JOB  %s" % _direction(dr.global_position))
 	var near: Array[Dictionary] = main.jobs.nearest(3)
 	for jb in near:
 		lines.append("%s  %s" % [CityJobs.title(jb["type"], int(jb["steps"])), _direction(jb["pos"])])
@@ -832,6 +934,8 @@ func go_home() -> void:
 	if _going_home:
 		return
 	_going_home = true
+	if main.life.site:
+		main.life.site.leave()
 	Game.end_day(main.district.district_name, main.jobs.done_count)
 	get_tree().paused = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE

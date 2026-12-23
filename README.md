@@ -55,3 +55,11 @@ Plays the whole loop headless (destruction, every power, patrol events, Big Mo, 
 - Enemies drop gear in five rarities. Clout upgrades what you wear. Powers rank up 1 to 10 from the K.O.s they land; rank 5 unlocks a bonus.
 - Districts have level ranges (`Island.LEVELS`). Two contacts live in each (`Rpg.CONTACTS`); the story is `Rpg.STORY`, odd jobs are `Rpg.TEMPLATES`.
 - The other heroes (`scripts/hero/ally_hero.gd`) are run by the computer. There is no online play yet.
+
+## City of Heroes, with a bill
+
+- **Roles** (`scripts/hero/roles.gd`): Blaster, Scrapper, Tanker, Defender, Controller. Each trades power for a different deal on property damage. Pick one in the hero sheet (I).
+- **City Debt** (`rpg.gd`): what you break and leave broken becomes debt when the patrol ends. While you owe, half your fighting XP goes to the city. City jobs and Clout pay it down.
+- **Indoor jobs** (`job_site.gd`, `site_door.gd`, `breakable.gd`): contacts hand out indoor missions with a $250K security deposit. Break less, keep more.
+- **Pick-me-ups** (keys 1 to 4), including 20 seconds of insurance. **Badges** double as titles.
+- **Graphics** (`gfx.gd`): LOW, MEDIUM or HIGH in the pause menu; steps down by itself if the game runs slowly.

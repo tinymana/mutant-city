@@ -51,6 +51,7 @@ var trust := 100.0
 signal trust_changed(trust: float)
 signal collateral(amount: int, what: String, pos: Vector3)
 signal headline(text: String)
+signal covered(amount: int, what: String, pos: Vector3)
 signal repaid(amount: int, pos: Vector3)
 ## Dollars of damage you caused that hasn't been fixed yet.
 var owed := 0
@@ -121,6 +122,9 @@ func end_day(district: String, jobs_done: int) -> Dictionary:
 		career["keys"] = true
 		r["keys"] = true
 	career[r["tone"]] = int(career.get(r["tone"], 0)) + 1
+	r["debt_added"] = settle_up()
+	r["debt"] = Rpg.debt
+	(r["lines"] as Array).append(["City Debt", money(Rpg.debt)])
 	save_career()
 	last_day = r
 	return r
@@ -230,6 +234,8 @@ func xp_needed(for_level: int = -1) -> int:
 func add_xp(amount: int, from_repair := false) -> int:
 	if from_repair and has_origin("street_mutation"):
 		amount = int(round(amount * 1.25))
+	if not from_repair:
+		amount = Rpg.garnish(amount)
 	xp += amount
 	stats["xp"] = stats.get("xp", 0) + amount
 	while level < Rpg.MAX_LEVEL and xp >= xp_needed():
@@ -242,10 +248,17 @@ func add_xp(amount: int, from_repair := false) -> int:
 	return amount
 
 
+## The patrol is over: whatever you broke and nobody fixed becomes City Debt.
+func settle_up() -> int:
+	var left := owed
+	owed = 0
+	return Rpg.add_debt(left, "damage you left behind") if left > 0 else 0
+
+
 func reset_stats() -> void:
 	# Each patrol is a fresh page: the city's trust and your tab start clean.
+	settle_up()
 	trust = 100.0
-	owed = 0
 	stats = {"collateral": 0, "repaired": 0, "xp": 0, "kos": 0, "damage": 0, "floors_rebuilt": 0, "rescued": 0, "cleared": 0, "served": 0, "floors_lost": 0, "titan_kills": 0, "level_start": level}
 
 
@@ -255,7 +268,12 @@ func reset_stats() -> void:
 func cause_damage(amount: int, trust_loss: float, pos: Vector3, what := "", on: Object = null) -> void:
 	if amount <= 0 and trust_loss <= 0.0:
 		return
+	# Insured: the wreck still counts for show, but not against you. People aren't property.
+	if Rpg.insured_t > 0.0 and not what.begins_with("resident"):
+		covered.emit(amount, what, pos)
+		return
 	stats["collateral"] = stats.get("collateral", 0) + amount
+	Rpg.tally("broke", amount)
 	owed += amount
 	var before := trust
 	trust = clampf(trust - trust_loss, 0.0, 100.0)
@@ -335,6 +353,10 @@ func _setup_input() -> void:
 	_keys("target", [KEY_TAB])
 	_keys("sheet", [KEY_I])
 	_keys("team", [KEY_G])
+	_keys("pickup_1", [KEY_1])
+	_keys("pickup_2", [KEY_2])
+	_keys("pickup_3", [KEY_3])
+	_keys("pickup_4", [KEY_4])
 	_keys("pause", [KEY_ESCAPE, KEY_P])
 	_mouse("attack", MOUSE_BUTTON_LEFT)
 	_mouse("heavy", MOUSE_BUTTON_RIGHT)

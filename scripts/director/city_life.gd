@@ -5,6 +5,8 @@ extends Node
 
 signal talk(contact: Contact)
 signal team_changed
+signal site_opened(site: JobSite)
+signal site_closed
 
 const HEROES := 5
 const TEAM_MAX := 3
@@ -17,6 +19,10 @@ var contacts: Array[Contact] = []
 var heroes: Array[AllyHero] = []
 var team: Array[AllyHero] = []
 var hint := ""
+## The door of the indoor job you took, and the job itself once you walk in.
+var door: SiteDoor
+var site: JobSite
+var _door_for := ""
 var _chat_t := 12.0
 var _mark_t := 1.0
 
@@ -98,10 +104,71 @@ func toggle_team(a: AllyHero) -> void:
 	team_changed.emit()
 
 
+## Keeps one glowing door in the district for the indoor job you've taken on.
+func refresh_door() -> void:
+	var m := Rpg.site_mission()
+	var id := str(m.get("id", ""))
+	if id == _door_for:
+		return
+	_door_for = id
+	if door:
+		door.queue_free()
+		door = null
+	if id == "":
+		return
+	var r := RandomNumberGenerator.new()
+	r.seed = hash(id)
+	var best := Vector3.INF
+	var want := 60.0
+	for k in 14:
+		var c: Vector3 = district.block_centers[r.randi_range(0, district.block_centers.size() - 1)]
+		var side := 1.0 if r.randf() < 0.5 else -1.0
+		var p := c + Vector3(r.randf_range(-9.0, 9.0), 0.3, side * (District.BLOCK * 0.5 - 0.5))
+		if not district._spawn_clear(p) or not district._spawn_clear(p - Vector3(0, 0, 7)):
+			continue
+		if best == Vector3.INF or absf(p.distance_to(hero.global_position) - want) < absf(best.distance_to(hero.global_position) - want):
+			best = p
+	if best == Vector3.INF:
+		best = district.random_street_point()
+	door = SiteDoor.place(district, best, 0.0, String(JobSite.THEMES[m["theme"]]["name"]))
+
+
+func enter_site() -> JobSite:
+	var m := Rpg.site_mission()
+	if m.is_empty() or site != null:
+		return null
+	site = JobSite.new()
+	site.name = "JobSite"
+	add_child(site)
+	site.open(hero, district, m)
+	for a in team:
+		a._drop_in()
+	site.finished.connect(func(_r: Dictionary) -> void: site.open_back_door())
+	site.left.connect(func() -> void:
+		site = null
+		site_closed.emit()
+		for a in team:
+			a._drop_in())
+	site_opened.emit(site)
+	return site
+
+
 func _process(delta: float) -> void:
 	if hero == null:
 		return
 	hint = ""
+	if site:
+		if site.at_exit() and not hero.downed:
+			hint = "E: LEAVE" if site.done else "E: WALK OUT (YOU PAY FOR WHAT YOU BROKE)"
+			if Input.is_action_just_pressed("interact"):
+				site.leave()
+		return
+	refresh_door()
+	if door and door.global_position.distance_to(hero.global_position) < SiteDoor.REACH and jobs._current.is_empty() and not hero.downed:
+		hint = "E: GO INSIDE"
+		if Input.is_action_just_pressed("interact"):
+			enter_site()
+			return
 	var c := nearest_contact()
 	# A city job within reach has first claim on E.
 	if c and jobs._current.is_empty() and not hero.downed:

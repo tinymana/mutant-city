@@ -11,6 +11,40 @@ signal power_ranked(set_id: String, slot: int, rank: int)
 signal mission_updated(mission: Dictionary)
 signal mission_done(mission: Dictionary)
 signal feed(text: String, color: Color)
+signal debt_changed(debt: int)
+signal badge_earned(badge: Dictionary)
+signal pickup_used(id: String)
+
+## City Debt: whatever you broke and never fixed follows you home. While you owe, half of
+## the XP you earn goes to the city instead of you. Repair work and Clout pay it down.
+const DOLLARS_PER_XP := 3000
+const DOLLARS_PER_CLOUT := 1000
+
+## Pick-me-ups: carried in small numbers, used with 1 to 4.
+const PICKUPS := {
+	"hotdog": {"name": "HOT DOG", "text": "Heals 40%", "color": Color(1.0, 0.55, 0.4), "price": 12, "weight": 36.0},
+	"coffee": {"name": "COFFEE", "text": "Fills your endurance", "color": Color(0.5, 0.75, 1.0), "price": 10, "weight": 32.0},
+	"pep": {"name": "PEP TALK", "text": "+35% damage for 20 seconds", "color": Color(1.0, 0.82, 0.25), "price": 20, "weight": 20.0},
+	"umbrella": {"name": "INSURANCE", "text": "Break anything for 20 seconds, the city pays", "color": Color(0.7, 0.95, 1.0), "price": 60, "weight": 12.0},
+}
+const PICKUP_ORDER := ["hotdog", "coffee", "pep", "umbrella"]
+const PICKUP_MAX := 5
+
+## Badges: [counter, how many]. Each one is also a title you can wear.
+const BADGES := [
+	{"id": "b_first", "name": "Rookie of the Day", "text": "Knock out 25 Red Hand", "key": "ko", "need": 25},
+	{"id": "b_ko", "name": "Crime Stopper", "text": "Knock out 300 Red Hand", "key": "ko", "need": 300},
+	{"id": "b_clean", "name": "Light-Footed", "text": "50 K.O.s without breaking anything", "key": "clean_ko", "need": 50},
+	{"id": "b_broke1", "name": "Bull in a China Shop", "text": "Cause $1M in damage", "key": "broke", "need": 1000000},
+	{"id": "b_broke2", "name": "Natural Disaster", "text": "Cause $50M in damage", "key": "broke", "need": 50000000},
+	{"id": "b_fix", "name": "Handy Hero", "text": "Finish 50 city jobs", "key": "job", "need": 50},
+	{"id": "b_fix2", "name": "Union Member", "text": "Finish 400 city jobs", "key": "job", "need": 400},
+	{"id": "b_debt", "name": "Paid in Full", "text": "Pay off $1M of City Debt", "key": "debt_paid", "need": 1000000},
+	{"id": "b_spotless", "name": "Not a Scratch", "text": "Finish an indoor job with nothing broken", "key": "spotless", "need": 1},
+	{"id": "b_site", "name": "House Guest", "text": "Finish 15 indoor jobs", "key": "site", "need": 15},
+	{"id": "b_smash", "name": "You Break It, You Buy It", "text": "Break 40 things that weren't yours", "key": "smashed", "need": 40},
+	{"id": "b_event", "name": "Always On Call", "text": "Win 20 events", "key": "event_won", "need": 20},
+]
 
 const SLOTS := ["mask", "suit", "gloves", "belt", "boots", "gizmo"]
 const SLOT_NAMES := {"mask": "MASK", "suit": "SUIT", "gloves": "GLOVES", "belt": "BELT", "boots": "BOOTS", "gizmo": "GIZMO"}
@@ -109,6 +143,15 @@ const STORY := [
 ]
 
 var file := "user://character.json"
+var role := ""
+var debt := 0
+var pickups := {}
+var badges: Array = []
+var title := ""
+var tallies := {}
+## Seconds left on a pep talk and on the insurance.
+var pep_t := 0.0
+var insured_t := 0.0
 var clout := 0
 var gear := {}
 var bag: Array = []
@@ -141,6 +184,8 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	pep_t = maxf(0.0, pep_t - delta)
+	insured_t = maxf(0.0, insured_t - delta)
 	_since_broke += delta
 	_save_t -= delta
 	if _dirty and _save_t <= 0.0:
@@ -168,6 +213,7 @@ func save_character(force := false) -> void:
 		"version": 1, "level": Game.level, "xp": Game.xp, "build": b, "city": Game.district_seed,
 		"clout": clout, "gear": gear, "bag": bag, "powers": powers, "missions": missions,
 		"story_done": story_done, "standing": standing, "missions_finished": missions_finished, "next_id": _next_id,
+		"role": role, "debt": debt, "pickups": pickups, "badges": badges, "title": title, "tallies": tallies,
 	}
 	# Write beside the save and swap it in, so a crash mid-write can't eat your character.
 	var tmp := file + ".tmp"
@@ -180,6 +226,14 @@ func save_character(force := false) -> void:
 
 
 func reset() -> void:
+	role = ""
+	debt = 0
+	pickups = {}
+	badges = []
+	title = ""
+	tallies = {}
+	pep_t = 0.0
+	insured_t = 0.0
 	clout = 0
 	gear = {}
 	bag = []
@@ -216,6 +270,14 @@ func load_character() -> void:
 	standing = d.get("standing", {})
 	missions_finished = int(d.get("missions_finished", 0))
 	_next_id = int(d.get("next_id", 1))
+	role = str(d.get("role", ""))
+	if not Roles.LIST.has(role):
+		role = ""
+	debt = maxi(0, int(d.get("debt", 0)))
+	pickups = d.get("pickups", {})
+	badges = d.get("badges", [])
+	title = str(d.get("title", ""))
+	tallies = d.get("tallies", {})
 
 
 # --- Gear -------------------------------------------------------------------------
@@ -454,6 +516,7 @@ func roll_drop(kind: String, enemy_level: int) -> Dictionary:
 
 ## Tells every active mission that something happened.
 func notify(event: String, what := "", amount := 1) -> void:
+	tally(event, amount)
 	for m in missions.duplicate():
 		if m["event"] != event or bool(m.get("ready", false)):
 			continue
@@ -466,6 +529,147 @@ func notify(event: String, what := "", amount := 1) -> void:
 			finish_mission(m)
 		else:
 			mission_updated.emit(m)
+
+
+# --- Your role, your debt, your pockets, your badges --------------------------------
+
+## First pick is free; changing your mind costs Clout.
+func role_cost() -> int:
+	return 0 if role == "" else 60 + Game.level * 30
+
+
+func set_role(id: String) -> bool:
+	if id == role or not Roles.LIST.has(id) or clout < role_cost():
+		return false
+	clout -= role_cost()
+	role = id
+	feed.emit("You're a %s now." % Roles.LIST[id]["name"], Roles.LIST[id]["color"])
+	_gear_dirty()
+	return true
+
+
+## The city never asks for more than about three quarters of a level's worth of work.
+func debt_cap() -> int:
+	return int(Game.xp_needed() * 0.75) * DOLLARS_PER_XP
+
+
+func add_debt(amount: int, why := "") -> int:
+	var before := debt
+	debt = clampi(debt + amount, 0, maxi(debt, debt_cap()))
+	var added := debt - before
+	if added > 0:
+		_dirty = true
+		feed.emit("City Debt +%s%s" % [Game.money(added), (" for " + why) if why != "" else ""], Color(1.0, 0.5, 0.4))
+		debt_changed.emit(debt)
+		changed.emit()
+	return added
+
+
+func pay_debt(amount: int) -> int:
+	var paid := mini(debt, maxi(0, amount))
+	if paid <= 0:
+		return 0
+	debt -= paid
+	_dirty = true
+	tally("debt_paid", paid)
+	if debt == 0:
+		feed.emit("Debt free! All your XP is yours again.", Color(0.45, 1.0, 0.55))
+	debt_changed.emit(debt)
+	changed.emit()
+	return paid
+
+
+## Takes the city's half of some XP. Returns what's left for you.
+func garnish(xp: int) -> int:
+	if debt <= 0 or xp <= 1:
+		return xp
+	var share := mini(int(xp / 2.0), int(ceil(debt / float(DOLLARS_PER_XP))))
+	pay_debt(share * DOLLARS_PER_XP)
+	return xp - share
+
+
+func debt_price() -> int:
+	return int(ceil(debt / float(DOLLARS_PER_CLOUT)))
+
+
+## Spend all the Clout it takes (or all you have) on your debt.
+func buy_out_debt() -> int:
+	var c := mini(clout, debt_price())
+	if c <= 0:
+		return 0
+	clout -= c
+	return pay_debt(c * DOLLARS_PER_CLOUT)
+
+
+func give_pickup(id := "") -> bool:
+	if id == "":
+		var x := rng.randf() * 100.0
+		for k in PICKUP_ORDER:
+			x -= float(PICKUPS[k]["weight"])
+			if x <= 0.0:
+				id = k
+				break
+		if id == "":
+			id = "hotdog"
+	if int(pickups.get(id, 0)) >= PICKUP_MAX:
+		return false
+	pickups[id] = int(pickups.get(id, 0)) + 1
+	_dirty = true
+	feed.emit("Picked up: %s (%s)" % [String(PICKUPS[id]["name"]).capitalize(), PICKUPS[id]["text"]], PICKUPS[id]["color"])
+	changed.emit()
+	return true
+
+
+func buy_pickup(id: String) -> bool:
+	var p := int(PICKUPS[id]["price"]) + Game.level
+	if clout < p or int(pickups.get(id, 0)) >= PICKUP_MAX:
+		return false
+	clout -= p
+	return give_pickup(id)
+
+
+func use_pickup(id: String, hero: Hero) -> bool:
+	if int(pickups.get(id, 0)) <= 0 or hero.downed:
+		return false
+	match id:
+		"hotdog":
+			if hero.hp >= hero.max_hp:
+				return false
+			hero.heal(hero.max_hp * 0.4)
+		"coffee":
+			if hero.endurance >= hero.max_endurance - 1.0:
+				return false
+			hero.endurance = hero.max_endurance
+		"pep":
+			pep_t = 20.0
+		"umbrella":
+			insured_t = 20.0
+	pickups[id] = int(pickups[id]) - 1
+	_dirty = true
+	pickup_used.emit(id)
+	changed.emit()
+	return true
+
+
+func tally(key: String, n := 1) -> void:
+	tallies[key] = int(tallies.get(key, 0)) + n
+	_dirty = true
+	for b in BADGES:
+		if b["key"] == key and not badges.has(b["id"]) and int(tallies[key]) >= int(b["need"]):
+			badges.append(b["id"])
+			feed.emit("Badge earned: %s" % b["name"], Color(1.0, 0.82, 0.25))
+			badge_earned.emit(b)
+			if title == "":
+				title = b["name"]
+
+
+## The indoor job is done: pays out even if you were wearing a different mission.
+func notify_site(m: Dictionary) -> void:
+	tally("site")
+	for k in missions.duplicate():
+		if k["id"] == m["id"]:
+			k["have"] = k["count"]
+			finish_mission(k)
 
 
 # --- Missions ---------------------------------------------------------------------
@@ -493,7 +697,7 @@ func offers_for(contact: String) -> Array:
 	if not ch.is_empty() and ch["contact"] == contact and not has_mission(ch["id"]) and Game.level >= int(ch["level"]):
 		out.append(_from_chapter(ch))
 	if not _offers.has(contact):
-		var picks: Array = []
+		var picks: Array = [_site_job(contact)]
 		var pool := TEMPLATES.duplicate()
 		while picks.size() < 2 and not pool.is_empty():
 			var t: Dictionary = pool[rng.randi_range(0, pool.size() - 1)]
@@ -518,8 +722,36 @@ func _from_template(t: Dictionary, contact: String) -> Dictionary:
 		"text": String(t["text"]) % n, "done": "", "xp": int((55 + Game.level * 16) * (0.6 + size * 0.5)), "clout": int((25 + Game.level * 7) * size), "rarity": "uncommon" if size >= 1.0 else ""}
 
 
+const SITE_TITLES := {"museum": "Night at the Museum", "china": "Bull Market", "startup": "Hostile Takeover", "warehouse": "Special Delivery"}
+const SITE_TEXTS := {
+	"museum": "The Red Hand broke into the museum. Go in and stop them. Everything in there is priceless, and they gave me the prices.",
+	"china": "They're shaking down Grandma at the china shop. Stop them. Please, PLEASE watch your elbows.",
+	"startup": "Red Hand are 'acquiring' a tech company. Go negotiate. The fish is named Kevin and he is load-bearing for morale.",
+	"warehouse": "There's a shipment at Pier 13 nobody will admit to. Go in, stop the crew, and try to keep the evidence in one piece.",
+}
+
+
+## An indoor job with a security deposit: keep the damage down and keep the bonus.
+func _site_job(contact: String) -> Dictionary:
+	var keys: Array = SITE_TITLES.keys()
+	var th: String = keys[rng.randi_range(0, keys.size() - 1)]
+	var id := "d%d" % _next_id
+	_next_id += 1
+	return {"id": id, "story": false, "title": SITE_TITLES[th], "contact": contact, "event": "site", "filter": "", "count": 1, "have": 0,
+		"text": SITE_TEXTS[th], "done": "", "theme": th, "deposit": 250000,
+		"xp": 90 + Game.level * 24, "clout": 40 + Game.level * 10, "rarity": "uncommon"}
+
+
+## The indoor job you've taken on, if any.
+func site_mission() -> Dictionary:
+	for m in missions:
+		if m["event"] == "site":
+			return m
+	return {}
+
+
 func accept(m: Dictionary) -> bool:
-	if missions.size() >= MAX_MISSIONS or has_mission(m["id"]):
+	if missions.size() >= MAX_MISSIONS or has_mission(m["id"]) or (m["event"] == "site" and not site_mission().is_empty()):
 		return false
 	missions.append(m)
 	if _offers.has(m["contact"]):

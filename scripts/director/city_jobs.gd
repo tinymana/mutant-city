@@ -320,7 +320,7 @@ func _work(delta: float) -> void:
 	hero.work = type if holding else ""
 	hero.work_pos = _current["pos"]
 	if holding:
-		_hold += delta * _speed(type)
+		_hold += delta * _speed(type) * Roles.trait_of("repair")
 		if randf() < delta * 5.0:
 			Comic.burst(get_tree(), (_current["pos"] as Vector3) + Vector3.UP * 1.5, Game.power_info()["glow"], 4, 3.0, 0.3, 0.4)
 	else:
@@ -398,6 +398,10 @@ func _complete_step(job: Dictionary) -> void:
 	done_count += 1
 	Rpg.notify("job", type)
 	Rpg.add_clout(3 + Game.level)
+	# Honest work pays off what you owe the city, whoever broke it.
+	if Rpg.debt > 0:
+		var paid := Rpg.pay_debt((30000 + Game.level * 6000) * (2 if Rpg.role == "defender" else 1))
+		Comic.sfx(get_tree(), pos + Vector3.UP * 4.0, "DEBT -%s" % Game.money(paid), Color(0.45, 1.0, 0.55), 70)
 	job_done.emit(type, xp)
 	job["steps"] = int(job["steps"]) - 1
 	if int(job["steps"]) <= 0:

@@ -48,7 +48,7 @@ func _ready() -> void:
 	_tabs = HBoxContainer.new()
 	_tabs.add_theme_constant_override("separation", 12)
 	v.add_child(_tabs)
-	for t in [["gear", "GEAR"], ["powers", "POWERS"], ["missions", "MISSIONS"]]:
+	for t in [["gear", "GEAR"], ["powers", "POWERS"], ["missions", "MISSIONS"], ["role", "ROLE"], ["record", "RECORD"]]:
 		var b := UIKit.button(t[1], Color(1, 1, 1), 28)
 		b.custom_minimum_size.x = 220
 		b.pressed.connect(func() -> void:
@@ -96,7 +96,8 @@ func refresh() -> void:
 		_contact_page()
 		return
 	var nm := Game.hero_name() if Game.hero_name() != "" else "Your hero"
-	_title.text = "%s  ·  LEVEL %d" % [nm.to_upper(), Game.level]
+	_title.text = "%s%s  ·  LEVEL %d" % [nm.to_upper(), (", " + Rpg.title.to_upper()) if Rpg.title != "" else "", Game.level]
+	_title.clip_text = true
 	for k in _tab_buttons:
 		(_tab_buttons[k] as Button).modulate = Color(1, 1, 1) if k == tab else Color(0.62, 0.6, 0.72)
 	match tab:
@@ -106,6 +107,10 @@ func refresh() -> void:
 			_powers_page()
 		"missions":
 			_missions_page()
+		"role":
+			_role_page()
+		"record":
+			_record_page()
 
 
 func _text(t: String, size := 21, color := DIM, width := 0.0) -> Label:
@@ -294,7 +299,75 @@ func _missions_page() -> void:
 	list.add_child(_text("Missions finished: %d" % Rpg.missions_finished, 20, Color(0.62, 0.58, 0.75)))
 
 
+# --- Role -------------------------------------------------------------------------
+
+func _role_page() -> void:
+	var list := _scroll(_body)
+	var cost := Rpg.role_cost()
+	list.add_child(_text("Your role decides how you fight and how the city pays for it. " + ("Your first one is free." if cost == 0 else "Changing it costs %d Clout." % cost), 22, DIM, 1400))
+	for id in Roles.LIST:
+		var ro: Dictionary = Roles.LIST[id]
+		var v := _card(list, ro["color"])
+		var r := _row(v)
+		var n := UIKit.label(String(ro["name"]).to_upper(), 34, ro["color"])
+		n.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		r.add_child(n)
+		if Rpg.role == id:
+			r.add_child(UIKit.label("THIS IS YOU", 26, UIKit.GOLD))
+		else:
+			var b := UIKit.button("CHOOSE" if cost == 0 else "CHOOSE  %d" % cost, UIKit.GOLD, 22)
+			b.disabled = Rpg.clout < cost
+			b.modulate.a = 0.45 if b.disabled else 1.0
+			b.pressed.connect(func() -> void: Rpg.set_role(id))
+			r.add_child(b)
+		v.add_child(_text(ro["text"], 21, Color(1, 1, 1)))
+		v.add_child(_text("%s  ·  %s" % [ro["good"], ro["cost"]], 20, Color(0.6, 1.0, 0.7), 1380))
+
+
+# --- Record: what you owe and what you've earned ------------------------------------
+
+func _record_page() -> void:
+	var list := _scroll(_body)
+	var owe := Rpg.debt > 0
+	var v := _card(list, Color(1.0, 0.45, 0.35) if owe else Color(0.45, 1.0, 0.55))
+	var r := _row(v)
+	var n := UIKit.label("CITY DEBT  %s" % Game.money(Rpg.debt), 36, Color(1.0, 0.6, 0.45) if owe else Color(0.45, 1.0, 0.55))
+	n.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	r.add_child(n)
+	if owe:
+		var c := mini(Rpg.clout, Rpg.debt_price())
+		var b := UIKit.button("PAY  %d CLOUT" % c, UIKit.GOLD, 24)
+		b.disabled = c <= 0
+		b.modulate.a = 0.45 if b.disabled else 1.0
+		b.pressed.connect(func() -> void: Rpg.buy_out_debt())
+		r.add_child(b)
+	v.add_child(_text("Half of the XP you earn from fighting goes to the city until this is paid. City jobs pay it down faster, and you keep all of that XP." if owe else "You don't owe anybody anything. Things you break and leave broken end up here.", 21, DIM, 1380))
+	list.add_child(UIKit.label("BADGES  %d / %d" % [Rpg.badges.size(), Rpg.BADGES.size()], 28, UIKit.GOLD))
+	for bd in Rpg.BADGES:
+		var have: bool = Rpg.badges.has(bd["id"])
+		var cv := _card(list, UIKit.GOLD if have else Color(0.3, 0.24, 0.48))
+		var cr := _row(cv)
+		var bn := UIKit.label(String(bd["name"]).to_upper(), 26, UIKit.GOLD if have else Color(0.62, 0.58, 0.75))
+		bn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cr.add_child(bn)
+		if have and Rpg.title == bd["name"]:
+			cr.add_child(UIKit.label("YOUR TITLE", 22, Color(0.6, 1.0, 0.7)))
+		elif have:
+			var tb := UIKit.button("USE AS TITLE", Color(1, 1, 1), 18)
+			tb.pressed.connect(func() -> void:
+				Rpg.title = bd["name"]
+				Rpg.changed.emit())
+			cr.add_child(tb)
+		else:
+			var now := int(Rpg.tallies.get(bd["key"], 0))
+			var need := int(bd["need"])
+			cr.add_child(UIKit.label("%s / %s" % [Game.money(now), Game.money(need)] if need >= 100000 else "%d / %d" % [now, need], 22, DIM))
+		cv.add_child(_text(bd["text"], 19))
+
+
 static func _reward(m: Dictionary) -> String:
+	if m["event"] == "site":
+		return "Reward: %d XP  ·  %d to %d Clout  ·  %s deposit: the less you break, the more you keep" % [int(m["xp"]), int(int(m["clout"]) * 0.4), int(m["clout"]) * 2, Game.money(int(m["deposit"]))]
 	var s := "Reward: %d XP  ·  %d Clout" % [int(m["xp"]), int(m["clout"])]
 	if String(m["rarity"]) != "":
 		s += "  ·  %s gear" % String(Rpg.RARITY[m["rarity"]]["name"]).to_lower()
@@ -315,9 +388,27 @@ func _contact_page() -> void:
 		n.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		r.add_child(n)
 		var b := UIKit.button("ACCEPT", UIKit.GOLD, 26)
-		b.disabled = full
-		b.modulate.a = 0.45 if full else 1.0
+		var no: bool = full or (m["event"] == "site" and not Rpg.site_mission().is_empty())
+		b.disabled = no
+		b.modulate.a = 0.45 if no else 1.0
 		b.pressed.connect(func() -> void: Rpg.accept(m))
 		r.add_child(b)
 		v.add_child(_text(m["text"], 22, DIM, 1380))
 		v.add_child(_text(_reward(m), 21, Color(0.6, 1.0, 0.7)))
+	list.add_child(UIKit.label("FOR THE ROAD", 28, UIKit.GOLD))
+	var shop := HBoxContainer.new()
+	shop.add_theme_constant_override("separation", 12)
+	list.add_child(shop)
+	for id in Rpg.PICKUP_ORDER:
+		var pk: Dictionary = Rpg.PICKUPS[id]
+		var price := int(pk["price"]) + Game.level
+		var cv := _card(shop, pk["color"])
+		cv.add_child(UIKit.label("%s  ×%d" % [pk["name"], int(Rpg.pickups.get(id, 0))], 24, pk["color"]))
+		var tx := _text(pk["text"], 18, DIM, 280)
+		tx.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		cv.add_child(tx)
+		var bb := UIKit.button("BUY  %d" % price, UIKit.GOLD, 20)
+		bb.disabled = Rpg.clout < price or int(Rpg.pickups.get(id, 0)) >= Rpg.PICKUP_MAX
+		bb.modulate.a = 0.45 if bb.disabled else 1.0
+		bb.pressed.connect(func() -> void: Rpg.buy_pickup(id))
+		cv.add_child(bb)

@@ -177,6 +177,7 @@ func _apply_stats() -> void:
 	if Game.has_origin("tech_fused"):
 		area_cooldown_mult = 0.75
 	max_hp += (Game.level - 1) * 6.0 + Rpg.stat("health")
+	max_hp *= Roles.trait_of("health")
 	max_endurance = 100.0 + Rpg.stat("endurance")
 	cooldown_mult *= 1.0 / (1.0 + Rpg.stat("cooldown") / 100.0)
 
@@ -187,7 +188,9 @@ func damage_mult() -> float:
 		m *= 1.4
 	if Game.has_origin("ancient_bloodline") and hp < max_hp * 0.5:
 		m *= 1.25
-	return m
+	if Rpg.pep_t > 0.0:
+		m *= 1.35
+	return m * Roles.trait_of("damage")
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -278,6 +281,15 @@ func _physics_process(delta: float) -> void:
 	if not (flying and _boosting):
 		endurance = minf(max_endurance, endurance + (10.0 + (10.0 if _since_attack > 2.5 else 0.0)) * delta)
 	_low_end_t += delta
+	var regen := Roles.trait_of("regen", 0.0)
+	if regen > 0.0 and hp < max_hp and not downed:
+		heal(max_hp * regen * delta)
+	if is_local:
+		for i in Rpg.PICKUP_ORDER.size():
+			if Input.is_action_just_pressed("pickup_%d" % (i + 1)) and Rpg.use_pickup(Rpg.PICKUP_ORDER[i], self):
+				var pk: Dictionary = Rpg.PICKUPS[Rpg.PICKUP_ORDER[i]]
+				Comic.sfx(get_tree(), global_position + Vector3.UP * 2.6, pk["name"] + "!", pk["color"], 90)
+				Comic.burst(get_tree(), global_position + Vector3.UP, pk["color"], 16, 4.0, 0.25, 0.4)
 	_update_target(delta)
 	if _since_hurt > 4.0 and hp < max_hp:
 		hp = minf(max_hp, hp + 8.0 * delta)
@@ -675,12 +687,25 @@ static func con_of(n: Node3D) -> Dictionary:
 	if e == null:
 		return {"name": "?", "rank": "", "color": Color(1, 1, 1)}
 	var nm := "%s  LV %d" % [e.display_name if e.display_name != "" else "Red Hand " + e.kind.capitalize(), e.level]
+	# City of Heroes colors: how tough they are for YOU, at a glance.
+	var c := level_color(e.level - Game.level + {"brute": 1, "boss": 3}.get(e.kind, 0))
 	match e.kind:
 		"brute":
-			return {"name": nm, "rank": "LIEUTENANT", "color": Color(1.0, 0.85, 0.2)}
+			return {"name": nm, "rank": "LIEUTENANT", "color": c}
 		"boss":
-			return {"name": nm, "rank": "BOSS", "color": Color(1.0, 0.38, 0.22)}
-	return {"name": nm, "rank": "MINION", "color": Color(0.95, 0.95, 0.95)}
+			return {"name": nm, "rank": "BOSS", "color": c}
+	return {"name": nm, "rank": "MINION", "color": c}
+
+
+## Gray and green are easy, white is even, then yellow, orange, red and purple.
+static func level_color(gap: int) -> Color:
+	if gap <= -4:
+		return Color(0.62, 0.62, 0.66)
+	if gap <= -2:
+		return Color(0.45, 0.9, 0.5)
+	if gap <= 0:
+		return Color(0.96, 0.96, 0.96)
+	return [Color(1.0, 0.9, 0.3), Color(1.0, 0.62, 0.2), Color(1.0, 0.32, 0.25), Color(0.8, 0.4, 1.0)][mini(gap - 1, 3)]
 
 
 func target_ok(n: Node3D) -> bool:
@@ -874,6 +899,7 @@ func take_hit(info: Dictionary) -> void:
 	var dmg := float(info.get("damage", 0.0))
 	if Game.has_quirk("magnetic"):
 		dmg *= 0.85
+	dmg *= Roles.trait_of("armor")
 	hp -= dmg
 	day_energy = maxf(0.0, day_energy - dmg * 0.03)
 	_since_hurt = 0.0
@@ -935,6 +961,9 @@ func _knock_out() -> void:
 		_tumble_t = 0.0
 		avatar.ragdoll(_last_kb * 0.85 + Vector3.UP * 2.0)
 	knocked_out.emit()
+	# Capes aren't covered by the city's health plan.
+	if is_local and Rpg.role != "tanker":
+		Rpg.add_debt(15000 + Game.level * 5000, "your hospital visit")
 	await get_tree().create_timer(3.0).timeout
 	if not is_inside_tree():
 		return

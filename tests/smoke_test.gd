@@ -590,14 +590,103 @@ func _run() -> void:
 	Gfx.set_level(was_level)
 	check(FileAccess.file_exists(Gfx.file) == had_cfg or game.day_ends, "tests leave your graphics setting alone")
 
+	# City Debt: half your fighting XP goes to the city until it's paid; repairs keep theirs.
+	Rpg.reset()
+	game.level = 5
+	Rpg.add_debt(90000)
+	check(Rpg.debt == 90000 and Rpg.garnish(20) == 10 and Rpg.debt == 60000, "debt takes half your XP (%s left)" % game.money(Rpg.debt))
+	game.owed = 30000
+	game.settle_up()
+	check(game.owed == 0 and Rpg.debt == 90000, "what you leave broken becomes debt")
+	Rpg.add_debt(999999999)
+	check(Rpg.debt == Rpg.debt_cap(), "debt has a ceiling (%s)" % game.money(Rpg.debt))
+	Rpg.clout = 40
+	Rpg.debt = 50000
+	Rpg.buy_out_debt()
+	check(Rpg.clout == 0 and Rpg.debt == 10000, "Clout pays debt")
+	check(Rpg.garnish(100) == 96 and Rpg.debt == 0, "the city only takes what you owe")
+
+	# Roles change how you fight and what breaks.
+	Rpg.clout = 0
+	hero.refresh_stats()
+	var base_hp := hero.max_hp
+	check(Rpg.set_role("tanker") and is_equal_approx(hero.max_hp, base_hp * 1.5), "a tanker is 50% tougher, and the first role is free")
+	check(not Rpg.set_role("blaster"), "changing roles costs Clout")
+	Rpg.clout = 9999
+	Rpg.set_role("scrapper")
+	check(is_equal_approx(float(hero.powers.info(10.0, {"building": 1.0})["building"]), 0.4), "a scrapper barely scratches the city")
+	Rpg.set_role("controller")
+	var holds := 0
+	for i in 200:
+		if hero.powers.info(1.0).get("held", false):
+			holds += 1
+	check(holds > 20 and holds < 90, "controllers hold about 1 in 4 (%d of 200)" % holds)
+
+	# Pick-me-ups, and insurance that covers walls but never people.
+	hero.hp = hero.max_hp * 0.3
+	Rpg.give_pickup("hotdog")
+	Rpg.give_pickup("umbrella")
+	check(Rpg.use_pickup("hotdog", hero) and hero.hp > hero.max_hp * 0.69 and int(Rpg.pickups["hotdog"]) == 0, "a hot dog heals")
+	var owed1: int = game.owed
+	Rpg.use_pickup("umbrella", hero)
+	game.cause_damage(150000, 2.0, hero.global_position, "floor")
+	check(game.owed == owed1, "insurance covers what you break")
+	game.cause_damage(30000, 1.0, hero.global_position, "resident")
+	check(game.owed == owed1 + 30000, "insurance doesn't cover people")
+	Rpg.insured_t = 0.0
+	game.owed = 0
+	game.trust = 100.0
+
+	# An indoor job: door, deposit, boss, payout.
+	for th in JobSite.THEMES:
+		check(Rpg.SITE_TITLES.has(th) and Rpg.SITE_TEXTS.has(th), "indoor job %s has a story" % th)
+	Rpg.missions.clear()
+	var sj: Dictionary = Rpg.offers_for("Dottie Marlowe").filter(func(o: Dictionary) -> bool: return o["event"] == "site")[0]
+	check(Rpg.accept(sj), "a contact offers an indoor job")
+	await _frames(5)
+	check(main.life.door != null, "its door shows up in the district")
+	var street: Vector3 = main.life.door.global_position + Vector3(0, 0.3, 1.0)
+	hero.global_position = street
+	hero.velocity = Vector3.ZERO
+	await _frames(5)
+	street = hero.global_position
+	var inside: JobSite = main.life.enter_site()
+	await _frames(40)
+	check(inside != null and hero.global_position.x > 3000.0 and hero.is_on_floor(), "you walk in and stand on the floor")
+	check(inside.items.size() >= 15 and inside.enemies.size() >= 7 and inside.boss != null, "it's full of breakables (%d) and Red Hand (%d)" % [inside.items.size(), inside.enemies.size()])
+	var street_owed: int = game.owed
+	inside.items[0].take_hit({"damage": 999.0, "source": hero})
+	inside.items[1].take_hit({"damage": 999.0, "source": inside.boss})
+	check(inside.spent == inside.items[0].cost and game.owed == street_owed, "only what YOU break comes out of the deposit (%s)" % game.money(inside.spent))
+	hero.global_position = inside.global_position + Vector3(0, 30, 0)
+	await _frames(5)
+	check(hero.global_position.y < 5.0, "you can't blink out through the walls")
+	var c0 := Rpg.clout
+	inside.boss.take_hit({"damage": 999999.0, "source": hero, "slot": 1})
+	await _frames(5)
+	check(inside.done and Rpg.clout > c0 and Rpg.site_mission().is_empty(), "beating the boss pays out")
+	inside.leave()
+	await _frames(10)
+	check(main.life.site == null and hero.global_position.distance_to(street) < 6.0, "you come back out where you went in (%s, was %s)" % [hero.global_position, street])
+	check(Rpg.badges.is_empty() or Rpg.title != "", "a first badge becomes your title")
+	Rpg.tally("smashed", 40)
+	check(Rpg.badges.has("b_smash"), "badges are earned")
+	Rpg.reset()
+	Rpg.set_role("defender")
+	Rpg.give_item(Rpg.make_item(5, "rare", "suit"))
+	Rpg.equip(Rpg.bag[0])
+	Rpg.add_debt(12000)
+	Rpg.give_pickup("coffee")
+	hero.refresh_stats()
+
 	# Your character survives closing the game.
 	Rpg.add_clout(77)
-	var keep := [game.level, game.xp, Rpg.clout, Rpg.gear["suit"]["name"], Rpg.power_rank("fire", 0), Rpg.missions_finished]
+	var keep := [game.level, game.xp, Rpg.clout, Rpg.gear["suit"]["name"], Rpg.power_rank("fire", 0), Rpg.missions_finished, Rpg.role, Rpg.debt, int(Rpg.pickups.get("coffee", 0))]
 	Rpg.save_character(true)
 	Rpg.reset()
 	check(game.level == 1 and Rpg.gear.is_empty(), "a reset character is empty")
 	Rpg.load_character()
-	check([game.level, game.xp, Rpg.clout, Rpg.gear["suit"]["name"], Rpg.power_rank("fire", 0), Rpg.missions_finished] == keep, "level, Clout, gear, ranks and missions load back (%s)" % str(keep))
+	check([game.level, game.xp, Rpg.clout, Rpg.gear["suit"]["name"], Rpg.power_rank("fire", 0), Rpg.missions_finished, Rpg.role, Rpg.debt, int(Rpg.pickups.get("coffee", 0))] == keep, "level, Clout, gear, ranks and missions load back (%s)" % str(keep))
 	check(Rpg.is_upgrade(Rpg.make_item(40, "legendary", "suit")), "loaded gear still compares")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(Rpg.file))
 	for lvl in [1, 10, 60]:

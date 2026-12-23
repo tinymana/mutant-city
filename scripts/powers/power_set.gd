@@ -100,7 +100,7 @@ func _area() -> void:
 ## Damage after level, quirks and origin. Unstable heroes sometimes surge.
 func dmg(base: float) -> float:
 	var d := base * hero.damage_mult() * Rpg.rank_damage(set_id, using)
-	if Game.rng.randf() < 0.03 + Rpg.stat("crit") / 100.0:
+	if Game.rng.randf() < 0.03 + Rpg.stat("crit") / 100.0 + Roles.trait_of("crit", 0.0):
 		d *= 2.0
 		_crit = true
 	if Game.has_quirk("unstable") and Game.rng.randf() < 0.15:
@@ -114,6 +114,10 @@ func info(base_damage: float, extra := {}) -> Dictionary:
 	var i := {"damage": dmg(base_damage), "source": hero, "kind": set_id, "words": hit_words, "color": color, "slot": using}
 	i["crit"] = _crit
 	i.merge(extra, true)
+	i["building"] = float(i.get("building", 1.0)) * Roles.trait_of("walls")
+	if Game.rng.randf() < Roles.trait_of("hold", 0.0):
+		i["stun"] = maxf(float(i.get("stun", 0.0)), 2.5)
+		i["held"] = true
 	return i
 
 

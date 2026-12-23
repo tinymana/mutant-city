@@ -45,6 +45,8 @@ var held := false
 ## A street crew hanging around a corner: idle until the hero comes close or attacks,
 ## then the whole crew fights; they give up the chase if the hero gets far away.
 var loiter := false
+## How close the hero gets before an idle crew notices.
+var notice := 17.0
 var aggro := true
 var crew: Array = []
 var _home := Vector3.ZERO
@@ -149,7 +151,7 @@ func _decide(delta: float) -> Vector3:
 	var hero_dist := global_position.distance_to(goal)
 	if loiter:
 		if not aggro:
-			if hero_dist < 17.0 and not target.downed and not target.tumbling:
+			if hero_dist < notice and not target.downed and not target.tumbling:
 				alert_crew()
 			else:
 				# Hang around the corner, drifting back to their spot.
@@ -169,7 +171,7 @@ func _decide(delta: float) -> Vector3:
 	_think -= delta
 	if _think <= 0.0:
 		_think = 1.0
-		if (target.downed or hero_dist > 42.0) and kind != "boss" and not loiter:
+		if (target.downed or hero_dist > 42.0) and kind != "boss" and not loiter and Rpg.role != "tanker":
 			_vandal = _pick_vandal_target()
 		else:
 			_vandal = null
@@ -488,6 +490,8 @@ func take_hit(info: Dictionary) -> void:
 	if info.has("freeze"):
 		_freeze_t = maxf(_freeze_t, float(info["freeze"]) * (0.35 if kind == "boss" else 1.0))
 		_show_ice(true)
+	if info.get("held", false) and _stun_t <= 0.0 and hp > 0.0:
+		Comic.sfx(get_tree(), global_position + Vector3.UP * 2.7 * float(cfg["scale"]), "HELD!", Color(0.8, 0.5, 1.0), 80)
 	if info.has("stun"):
 		_stun_t = maxf(_stun_t, float(info["stun"]) * (0.3 if kind == "boss" else 1.0))
 	_flash = 0.08
@@ -545,6 +549,8 @@ func _die(award: bool) -> void:
 		var drop := Rpg.roll_drop(kind, level)
 		if not drop.is_empty():
 			LootDrop.spawn(self, drop)
+		if randf() < {"thug": 0.16, "gunner": 0.2, "brute": 0.6, "boss": 1.0}.get(kind, 0.1):
+			Rpg.give_pickup()
 		Game.bump("kos")
 		Comic.sfx(get_tree(), global_position + Vector3.UP * 2.4 * float(cfg["scale"]), "K.O.!" if kind != "boss" else "KNOCKOUT!", Color(1, 1, 1), 110 if kind != "boss" else 200)
 	died.emit(self)
