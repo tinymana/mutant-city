@@ -340,7 +340,7 @@ func _work(delta: float) -> void:
 		prompt.emit("", 0.0)
 		return
 	var type: String = _current["type"]
-	var holding := hero.is_local and Input.is_action_pressed("interact") and not hero.downed
+	var holding := hero._ctl() and Input.is_action_pressed("interact") and not hero.downed
 	hero.busy = holding
 	hero.work = type if holding else ""
 	hero.work_pos = _current["pos"]

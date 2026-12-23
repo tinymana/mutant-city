@@ -5,6 +5,7 @@ extends CanvasLayer
 ## plus the pause menu and the end-of-issue debrief.
 
 var _gfx: Button
+var _friends: Array = []
 var _mood: Label
 var _pickups: Array[Dictionary] = []
 var _site_title := ""
@@ -96,7 +97,7 @@ func _ready() -> void:
 	sheet = HeroSheet.new()
 	root.add_child(sheet)
 	sheet.closed.connect(func() -> void:
-		get_tree().paused = false
+		_freeze(false)
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED)
 	_pause = _build_pause(root)
 	_debrief = Control.new()
@@ -153,6 +154,7 @@ func bind(m: Node) -> void:
 		_open_sheet()
 		sheet.open_contact(c))
 	m.life.team_changed.connect(_update_party)
+	Net.lobby_changed.connect(_update_party)
 	_update_missions()
 	_on_trust(Game.trust)
 	Game.leveled_up.connect(_on_level_up)
@@ -170,12 +172,12 @@ func _process(delta: float) -> void:
 			sheet.close()
 	elif Input.is_action_just_pressed("pause") and not _debrief.visible:
 		toggle_pause()
-	elif Input.is_action_just_pressed("sheet") and not get_tree().paused and not _debrief.visible:
+	elif Input.is_action_just_pressed("sheet") and not _frozen() and not _debrief.visible:
 		_open_sheet()
 		sheet.open()
 	if main and main.get("life"):
 		var h: String = main.life.hint
-		_hint_box.visible = h != "" and not get_tree().paused and not _prompt_box.visible
+		_hint_box.visible = h != "" and not _frozen() and not _prompt_box.visible
 		_hint.text = h
 	if _caption_t > 0.0:
 		_caption_t -= delta
@@ -222,12 +224,15 @@ func _process(delta: float) -> void:
 		_event_bar.add_theme_stylebox_override("fill", _fill_style(Color(0.35, 0.85, 0.45).lerp(UIKit.RED, th / 100.0)))
 		var wrecks: int = main.director.wreck_spots().size()
 		_event_sub.text = "Threat: %s%s · R: radio" % ["LOW" if th < 30.0 else ("RISING" if th < 60.0 else "HIGH"), (" · %d wreck%s drawing trouble" % [wrecks, "" if wrecks == 1 else "s"]) if wrecks > 0 else ""]
+	for fr in _friends:
+		if is_instance_valid(fr[0]):
+			(fr[1] as ProgressBar).value = fr[0].hp / fr[0].max_hp
 	_jobs_t -= delta
 	if main and _jobs_t <= 0.0:
 		_jobs_t = 0.25
 		_update_jobs()
-	wreck.modulate.a = 0.0 if sheet.visible or get_tree().paused else 1.0
-	_crosshair.visible = not get_tree().paused and not _debrief.visible
+	wreck.modulate.a = 0.0 if sheet.visible or _frozen() else 1.0
+	_crosshair.visible = not _frozen() and not _debrief.visible
 	if hero:
 		_end_bar.value = hero.endurance / hero.max_endurance
 		_day_bar.value = hero.day_energy / 100.0
@@ -321,7 +326,7 @@ func _fill_style(c: Color) -> StyleBoxFlat:
 # --- The MMO side: missions, the feed, your team ----------------------------
 
 func _open_sheet() -> void:
-	get_tree().paused = true
+	_freeze(true)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
@@ -474,6 +479,24 @@ func _update_party() -> void:
 		_party.remove_child(c)
 		c.queue_free()
 	var team: Array = main.life.team
+	_friends.clear()
+	if not Net.remotes.is_empty():
+		_party.add_child(UIKit.outlined("FRIENDS", 28, Color(0.55, 1.0, 0.65)))
+	for id in Net.remotes:
+		var r: RemoteHero = Net.remote(id)
+		if r == null:
+			continue
+		var p := UIKit.pad(UIKit.panel(UIKit.NIGHT), 16, 8)
+		p.custom_minimum_size = Vector2(290, 0)
+		p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_party.add_child(p)
+		var v := VBoxContainer.new()
+		v.add_theme_constant_override("separation", 4)
+		p.add_child(v)
+		v.add_child(UIKit.label("%s   LV %d" % [r.who.get("name", "Hero"), int(r.who.get("level", 1))], 23, Color(1, 1, 1)))
+		var hb := UIKit.bar(Color(0.36, 0.86, 0.42), 12)
+		v.add_child(hb)
+		_friends.append([r, hb])
 	if team.is_empty():
 		return
 	_party.add_child(UIKit.outlined("TEAM", 28, Color(0.5, 1.0, 0.6)))
@@ -750,13 +773,28 @@ func _build_pause(root: Control) -> Control:
 	return veil
 
 
+## Menus stop the world when you play alone. In co-op the city keeps going, so they only
+## take your hands off the controls.
+func _freeze(on: bool) -> void:
+	if Net.active:
+		Net.menu = on
+		get_tree().paused = false
+	else:
+		Net.menu = false
+		get_tree().paused = on
+
+
+func _frozen() -> bool:
+	return get_tree().paused or Net.menu
+
+
 func _gfx_changed(l: int) -> void:
 	_gfx.text = "GRAPHICS: %s" % Gfx.NAMES[l]
 
 
 func toggle_pause() -> void:
-	var p := not get_tree().paused
-	get_tree().paused = p
+	var p := not _frozen()
+	_freeze(p)
 	_pause.visible = p
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if p else Input.MOUSE_MODE_CAPTURED
 	if p:
@@ -764,7 +802,7 @@ func toggle_pause() -> void:
 
 
 func _to_menu() -> void:
-	get_tree().paused = false
+	_freeze(false)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	get_tree().change_scene_to_file("res://scenes/title.tscn")
 
@@ -851,7 +889,7 @@ func _on_level_up(level: int) -> void:
 func _offer_travel_power() -> void:
 	if not Game.needs_travel_power() or _debrief.visible:
 		return
-	get_tree().paused = true
+	_freeze(true)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	var veil := ColorRect.new()
 	veil.color = Color(0.05, 0.03, 0.1, 0.72)
@@ -885,7 +923,7 @@ func _offer_travel_power() -> void:
 			_slots[3]["name"].text = Game.MOVEMENTS[id]["name"]
 			_hp_label.text = Game.build_line()
 			veil.queue_free()
-			get_tree().paused = false
+			_freeze(false)
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 			show_caption("%s unlocked! Press F to use it." % Game.MOVEMENTS[id]["name"]))
 		grid.add_child(b)
@@ -949,7 +987,7 @@ func go_home() -> void:
 	if main.life.site:
 		main.life.site.leave()
 	Game.end_day(main.district.district_name, main.jobs.done_count)
-	get_tree().paused = false
+	_freeze(false)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	var fade := ColorRect.new()
 	fade.color = Color(0.03, 0.02, 0.08, 0.0)
@@ -965,7 +1003,7 @@ func show_debrief() -> void:
 	_repair_box.visible = false
 	_prompt_box.visible = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	get_tree().paused = true
+	_freeze(true)
 	_debrief.visible = true
 	for c in _debrief.get_children():
 		c.queue_free()
@@ -1025,14 +1063,14 @@ func show_debrief() -> void:
 	var next := UIKit.button("CITY MAP")
 	next.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	next.pressed.connect(func() -> void:
-		get_tree().paused = false
+		_freeze(false)
 		get_tree().change_scene_to_file("res://scenes/city_map.tscn"))
 	row.add_child(next)
 	var again := UIKit.button("KEEP PATROLLING", Color(1, 1, 1))
 	again.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	again.pressed.connect(func() -> void:
 		_debrief.visible = false
-		get_tree().paused = false
+		_freeze(false)
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED)
 	row.add_child(again)
 	var menu := UIKit.button("MENU", Color(1, 1, 1))
@@ -1043,5 +1081,5 @@ func show_debrief() -> void:
 
 
 func _restart() -> void:
-	get_tree().paused = false
+	_freeze(false)
 	get_tree().reload_current_scene()

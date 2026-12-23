@@ -27,6 +27,16 @@ var display_name := ""
 var level := 1
 ## The hero power that hit last (-1: a teammate, a car, the city).
 var last_slot := -1
+## Co-op. A puppet is a villain the host's machine is running; ours just shows it.
+var puppet := false
+var net_id := 0
+## Lives only on this machine (indoor jobs).
+var local_only := false
+var look_seed := 0
+var my_hit := 0
+var _net_pos := Vector3.ZERO
+var _net_yaw := 0.0
+var _retarget := 0.0
 
 var _attack_cd := 1.0
 var _busy := 0.0
@@ -82,6 +92,8 @@ func setup(k: String, hero: Hero, d: District, hp_scale := 1.0, lvl := 0) -> voi
 
 
 func _ready() -> void:
+	if look_seed == 0:
+		look_seed = randi() % 16000000 + 1
 	add_to_group("enemies")
 	collision_layer = Combat.ENEMIES
 	collision_mask = Combat.WORLD | Combat.PROPS | Combat.ENEMIES | Combat.HERO
@@ -95,11 +107,20 @@ func _ready() -> void:
 	add_child(cs)
 	_build_model()
 	_attack_cd = randf_range(0.5, 1.5)
+	Net.register(self)
 
 
 func _physics_process(delta: float) -> void:
 	if dead:
 		return
+	if puppet:
+		_puppet_step(delta)
+		return
+	if Net.hosting:
+		_retarget -= delta
+		if _retarget <= 0.0:
+			_retarget = 0.8
+			_nearest_hero()
 	_tick_status(delta)
 	if dead:
 		return
@@ -142,6 +163,77 @@ func _physics_process(delta: float) -> void:
 	if flat.length() > 0.3 and not frozen:
 		_model.rotation.y = lerp_angle(_model.rotation.y, atan2(move.x, move.z), 10.0 * delta)
 	_animate(delta, flat.length() * slow_mult, frozen)
+
+
+## In co-op they go for whoever is closest and still standing.
+func _nearest_hero() -> void:
+	var best_d := 1e9
+	for h in get_tree().get_nodes_in_group("heroes"):
+		var hr := h as Hero
+		if hr == null or hr.downed:
+			continue
+		var d := hr.global_position.distance_to(global_position)
+		if hr == target:
+			d *= 0.75
+		if d < best_d:
+			best_d = d
+			target = hr
+
+
+func hear(pos: Vector3, yaw: float, frac: float, flags: int) -> void:
+	_net_pos = pos
+	_net_yaw = yaw
+	hp = maxf(1.0, max_hp * frac)
+	aggro = (flags & 8) != 0
+	held = (flags & 16) != 0
+	_stun_t = 0.3 if (flags & 4) != 0 else 0.0
+	var ice := (flags & 2) != 0
+	if ice != (_freeze_t > 0.0):
+		_freeze_t = 1.0 if ice else 0.0
+		_show_ice(ice)
+	var limp := (flags & 1) != 0
+	if limp and not avatar.ragdolling:
+		avatar.ragdoll(_last_kb * 0.9 + Vector3.UP * 2.0)
+	elif not limp and avatar.ragdolling:
+		avatar.end_ragdoll()
+		avatar.play_once("get_up", "idle", 0.1, 1.6)
+	tumbling = limp
+
+
+func _puppet_step(delta: float) -> void:
+	if _flash > 0.0:
+		_flash -= delta
+		if _flash <= 0.0:
+			_tint()
+	var before := global_position
+	if global_position.distance_to(_net_pos) > 9.0:
+		global_position = _net_pos
+	else:
+		global_position = global_position.lerp(_net_pos, 1.0 - exp(-11.0 * delta))
+	if tumbling:
+		return
+	_model.rotation.y = lerp_angle(_model.rotation.y, _net_yaw, 12.0 * delta)
+	var v := (global_position - before) / maxf(delta, 0.001)
+	_animate(delta, Vector2(v.x, v.z).length(), _freeze_t > 0.0 or _stun_t > 0.0)
+
+
+## The host says this villain just did something.
+func perform(act: String, a: Vector3, b: float) -> void:
+	match act:
+		"swing":
+			_swing(a, b, false)
+		"swing2":
+			_swing(a, b, true)
+		"alert":
+			_telegraph(b)
+		"shot":
+			Projectile.launch(get_tree().current_scene, global_position + Vector3.UP * 1.4, a, Color(1.0, 0.3, 0.25), 0.18, Combat.HERO | Combat.WORLD, func(_p: Vector3, _c: Object) -> void: pass, 0.0, [get_rid()])
+		"slam":
+			var w := _warning_disc(b)
+			get_tree().create_timer(a.x).timeout.connect(func() -> void:
+				if is_instance_valid(w):
+					w.queue_free()
+					Comic.ring(w.get_tree(), w.global_position, b, Color(1.0, 0.35, 0.25), 0.3))
 
 
 func _decide(delta: float) -> Vector3:
@@ -279,6 +371,7 @@ func _attack(at_city: bool) -> void:
 			var from := global_position + Vector3.UP * 1.4
 			var aim := target.global_position + Vector3.UP * 1.1 - from
 			aim = aim.normalized().rotated(Vector3.UP, randf_range(-0.05, 0.05))
+			Net.foe_act(self, "shot", aim * 30.0)
 			Projectile.launch(get_tree().current_scene, from, aim * 30.0, Color(1.0, 0.3, 0.25), 0.18, Combat.HERO | Combat.WORLD, func(p: Vector3, c: Object) -> void:
 				var r := Combat.receiver_of(c)
 				if r is Hero:
@@ -291,6 +384,7 @@ func _slam(radius: float, windup: float, damage: float, building: float) -> void
 	_busy = windup + 0.3
 	_swing(Vector3.UP, windup, true)
 	var warn := _warning_disc(radius)
+	Net.foe_act(self, "slam", Vector3(windup, 0, 0), radius)
 	await get_tree().create_timer(windup).timeout
 	if is_instance_valid(warn):
 		warn.queue_free()
@@ -305,6 +399,8 @@ func _slam(radius: float, windup: float, damage: float, building: float) -> void
 
 ## A red "!" over the head: an attack is coming.
 func _telegraph(time: float) -> void:
+	if not puppet:
+		Net.foe_act(self, "alert", Vector3.ZERO, time)
 	var l := Label3D.new()
 	l.text = "!"
 	l.font = Comic.font()
@@ -450,6 +546,9 @@ func alert_crew() -> void:
 func take_hit(info: Dictionary) -> void:
 	if dead:
 		return
+	if puppet:
+		_puppet_hit(info)
+		return
 	if loiter and not aggro:
 		alert_crew()
 	var d := float(info.get("damage", 0.0))
@@ -506,7 +605,27 @@ func take_hit(info: Dictionary) -> void:
 		_die(true)
 
 
+## We hit a villain the host is running: show it now, and let the host do the math.
+func _puppet_hit(info: Dictionary) -> void:
+	if not Combat.by_hero(info):
+		return
+	var d := float(info.get("damage", 0.0))
+	last_slot = int(info.get("slot", 0))
+	my_hit = Time.get_ticks_msec()
+	_last_kb = info.get("knockback", Vector3.ZERO)
+	Game.bump("damage", int(d))
+	Comic.number(get_tree(), global_position + Vector3.UP * (2.1 * float(cfg["scale"])), int(round(d)), d >= 30.0 or bool(info.get("crit", false)))
+	var words: Array = info.get("words", [])
+	if not words.is_empty() and randf() < 0.35:
+		Comic.sfx(get_tree(), global_position + Vector3.UP * 2.0 * float(cfg["scale"]), words.pick_random(), info.get("color", Color(1, 0.8, 0.1)), 90)
+	_flash = 0.08
+	_tint()
+	Net.hit_foe(self, info)
+
+
 func pull_toward(center: Vector3, strength: float) -> void:
+	if puppet:
+		return
 	var to := center - global_position
 	to.y = 0.0
 	if to.length() < 0.8:
@@ -538,6 +657,7 @@ func _die(award: bool) -> void:
 	if dead:
 		return
 	dead = true
+	Net.foe_died(self)
 	remove_from_group("enemies")
 	collision_layer = 0
 	collision_mask = Combat.WORLD
@@ -573,7 +693,7 @@ func _die(award: bool) -> void:
 func _build_model() -> void:
 	var s := float(cfg["scale"])
 	var rng := RandomNumberGenerator.new()
-	rng.seed = randi()
+	rng.seed = look_seed
 	var gender := "male"
 	if (kind == "thug" or kind == "gunner") and rng.randf() < 0.35:
 		gender = "female"
@@ -646,6 +766,8 @@ func _tumble_step(delta: float) -> void:
 ## Swings an arm (or both) toward a world direction for a moment: punches, shots, slams, throws.
 func _swing(dir: Vector3, time: float, both: bool) -> void:
 	_swing_dir = dir
+	if not puppet:
+		Net.foe_act(self, "swing2" if both else "swing", dir, time)
 	_swing_t = time
 	_swing_both = both
 

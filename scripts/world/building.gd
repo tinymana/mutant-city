@@ -451,10 +451,14 @@ func damage_floor(i: int, dmg: float, point: Vector3, by_hero := false, source: 
 	if f.state >= 3:
 		return
 	# A building with floors already down is weakened: everything hits it harder.
-	if intact_floors() < floors.size():
+	if intact_floors() < floors.size() and not Net.applying:
 		dmg *= 1.5
+	# In co-op the host speaks for everyone who isn't a player.
+	if not by_hero and Net.client() and not Net.applying:
+		return
 	if not by_hero:
 		dmg *= TOUGH
+	Net.floor_hit(self, i, dmg, point)
 	var before := f.hp
 	f.apply_hp(f.hp - dmg)
 	var src: Object = source if is_instance_valid(source) else null
@@ -609,6 +613,7 @@ func damage_fraction() -> float:
 ## Rebuilds the lowest destroyed floor, or patches the most damaged one.
 ## Returns "rebuilt", "patched" or "" when nothing is left to fix.
 func repair_step() -> String:
+	Net.repaired(self)
 	_settle()
 	for k in floors.size():
 		var f := floors[k]

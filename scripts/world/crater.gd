@@ -22,6 +22,7 @@ static func make(district: District, at: Vector3, r: float, by_hero: bool) -> Cr
 	k.global_position = Vector3(at.x, 0.0 if at.y < 0.25 else 0.3, at.z)
 	k._build()
 	district.craters.append(k)
+	Net.crater(at, r)
 	if by_hero:
 		Game.cause_damage(20000, 0.8, at, "street", k)
 	for n in 5:
@@ -53,6 +54,7 @@ func _build() -> void:
 
 func fill() -> void:
 	fixed = true
+	Net.crater_filled(global_position)
 	Game.repair_blame(self, global_position)
 	Comic.burst(get_tree(), global_position + Vector3.UP * 0.3, Color(0.4, 0.38, 0.44), 16, 4.0)
 	queue_free()

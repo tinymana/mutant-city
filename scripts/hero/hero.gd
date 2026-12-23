@@ -133,12 +133,21 @@ func _ready() -> void:
 	_apply_build()
 	_build_model()
 	_build_camera()
-	powers = PowerSet.create(Game.build["primary"], self)
+	powers = PowerSet.create(_power_id(), self)
 	add_child(powers)
 	spawn_point = global_position
 	_last_safe = global_position
 	if is_local:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func _power_id() -> String:
+	return Game.build["primary"]
+
+
+## Reading the controls: only your own hero, and not while a co-op menu is open.
+func _ctl() -> bool:
+	return is_local and not Net.menu
 
 
 func _apply_build() -> void:
@@ -194,7 +203,7 @@ func damage_mult() -> float:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not is_local:
+	if not _ctl():
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var mm := event as InputEventMouseMotion
@@ -213,7 +222,7 @@ func _physics_process(delta: float) -> void:
 		_flash -= delta
 		if _flash <= 0.0:
 			_set_flash(false)
-	if is_local:
+	if _ctl():
 		_yaw -= Input.get_joy_axis(0, JOY_AXIS_RIGHT_X) * 2.6 * delta * float(absf(Input.get_joy_axis(0, JOY_AXIS_RIGHT_X)) > 0.15)
 		_pitch = clampf(_pitch - Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y) * 1.8 * delta * float(absf(Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y)) > 0.15), -1.25, 0.85)
 	pivot.rotation.y = _yaw
@@ -232,12 +241,12 @@ func _physics_process(delta: float) -> void:
 		move_and_slide()
 		return
 	var input := Vector2.ZERO
-	if is_local:
+	if _ctl():
 		input = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	var dir := (Basis(Vector3.UP, _yaw) * Vector3(input.x, 0, input.y))
 	if dir.length() > 1.0:
 		dir = dir.normalized()
-	var sprinting := is_local and Input.is_action_pressed("sprint")
+	var sprinting := _ctl() and Input.is_action_pressed("sprint")
 	var speed := WALK
 	if sprinting:
 		speed = SPEEDSTER if movement == "super_speed" else SPRINT
@@ -250,7 +259,7 @@ func _physics_process(delta: float) -> void:
 	_dodge_cd = maxf(0.0, _dodge_cd - delta)
 	_iframes = maxf(0.0, _iframes - delta)
 	_anim_lock = maxf(0.0, _anim_lock - delta)
-	if is_local:
+	if _ctl():
 		_travel_input(dir)
 		if Input.is_action_just_pressed("dodge") and _dodge_cd <= 0.0 and _recover <= 0.0:
 			if flying:
@@ -267,7 +276,7 @@ func _physics_process(delta: float) -> void:
 	if flying and is_on_floor():
 		if _pre_vel.y < -16.0 or (_pre_vel.y < -6.0 and _pre_vel.length() > 30.0):
 			_land_from_flight(true)
-		elif is_local and Input.is_action_pressed("descend"):
+		elif _ctl() and Input.is_action_pressed("descend"):
 			_land_from_flight(false)
 	elif was_air and is_on_floor():
 		_landed()
@@ -284,7 +293,7 @@ func _physics_process(delta: float) -> void:
 	var regen := Roles.trait_of("regen", 0.0)
 	if regen > 0.0 and hp < max_hp and not downed:
 		heal(max_hp * regen * delta)
-	if is_local:
+	if _ctl():
 		for i in Rpg.PICKUP_ORDER.size():
 			if Input.is_action_just_pressed("pickup_%d" % (i + 1)) and Rpg.use_pickup(Rpg.PICKUP_ORDER[i], self):
 				var pk: Dictionary = Rpg.PICKUPS[Rpg.PICKUP_ORDER[i]]
@@ -311,8 +320,8 @@ func _run_and_jump(delta: float, dir: Vector3, speed: float, sprinting: bool) ->
 		_wallrun_t = 0.0
 	else:
 		_coyote -= delta
-	var jump_pressed := is_local and Input.is_action_just_pressed("jump")
-	var jump_held := is_local and Input.is_action_pressed("jump")
+	var jump_pressed := _ctl() and Input.is_action_just_pressed("jump")
+	var jump_held := _ctl() and Input.is_action_pressed("jump")
 	_jump_buf = 0.14 if jump_pressed else _jump_buf - delta
 	# Horizontal: quick to speed, quick to stop, good control in the air.
 	var hv := Vector2(velocity.x, velocity.z)
@@ -473,9 +482,9 @@ func _fly(delta: float, input: Vector2, sprinting: bool) -> void:
 		want += forward_flat() * fwd_in
 	want += right * input.x
 	var vy := 0.0
-	if is_local and Input.is_action_pressed("jump"):
+	if _ctl() and Input.is_action_pressed("jump"):
 		vy = 1.0
-	elif is_local and Input.is_action_pressed("descend"):
+	elif _ctl() and Input.is_action_pressed("descend"):
 		vy = -1.0
 	_boosting = sprinting and fwd_in > 0.2 and endurance > 1.0
 	if _boosting:
@@ -645,7 +654,7 @@ func _one_shot(key: String, lock: float, speed := 1.0) -> void:
 
 
 func _attack_input() -> void:
-	if not is_local or busy or powers == null:
+	if not _ctl() or busy or powers == null:
 		return
 	if Input.is_action_just_pressed("target"):
 		cycle_target()
@@ -670,6 +679,7 @@ func try_power(i: int) -> bool:
 	if not target_ok(target):
 		_auto_target()
 	if powers.use(i):
+		Net.power_used(i, aim_point())
 		endurance -= cost
 		day_energy = maxf(0.0, day_energy - cost * 0.03)
 		_after_attack(i)

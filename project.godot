@@ -17,6 +17,7 @@ config/icon="res://icon.svg"
 Game="*res://scripts/autoload/game.gd"
 Rpg="*res://scripts/autoload/rpg.gd"
 Gfx="*res://scripts/autoload/gfx.gd"
+Net="*res://scripts/autoload/net.gd"
 
 [display]
 

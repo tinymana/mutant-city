@@ -56,6 +56,9 @@ func _ready() -> void:
 			Game.new_district()
 		get_tree().change_scene_to_file("res://scenes/city_map.tscn"))
 	side.add_child(_play)
+	var co := UIKit.button("PLAY WITH FRIENDS", Color(0.55, 1.0, 0.65), 32)
+	co.pressed.connect(func() -> void: add_child(CoopPanel.new()))
+	side.add_child(co)
 	var titan := UIKit.button("TITAN TEST: TYRANNOX ATTACKS", Color(0.55, 0.95, 1.0), 30)
 	titan.pressed.connect(func() -> void:
 		Game.mode = "titan"
@@ -103,6 +106,8 @@ func _ready() -> void:
 	add_child(foot)
 	_refresh()
 	_play.grab_focus()
+	if Net.active and not Net.hosting:
+		Net.leave()
 
 
 func _refresh() -> void:

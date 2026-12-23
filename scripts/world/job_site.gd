@@ -183,6 +183,7 @@ func _crew(i: int) -> void:
 		var is_boss: bool = last and k == 0
 		e.setup(kinds[k], hero, district, 2.4 if is_boss else 1.0)
 		e.loiter = true
+		e.local_only = true
 		e.aggro = false
 		e.notice = 9.5
 		add_child(e)

@@ -74,7 +74,11 @@ func _ready() -> void:
 		director.threat = maxf(0.0, director.threat - 2.0))
 	director.event_ended.connect(func(_kind: String, won: bool) -> void:
 		Game.bump("events_won" if won else "events_lost"))
-	if Game.mode == "titan":
+	Net.enter(self)
+	if Net.client():
+		director.stage = "patrol"
+		director.stage_changed.emit("patrol", "PATROL · " + district.district_name.to_upper(), "In a friend's city")
+	elif Game.mode == "titan" and not Net.active:
 		hero.arm.spring_length = 9.0
 		director.start_titan()
 	else:
@@ -145,3 +149,8 @@ func _process(_delta: float) -> void:
 		_spent = true
 		hud.show_caption("You're spent. Time to head home…")
 		get_tree().create_timer(2.5).timeout.connect(hud.go_home)
+
+
+func _exit_tree() -> void:
+	if Net.main == self:
+		Net.exit_city()

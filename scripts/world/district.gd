@@ -38,6 +38,8 @@ var _parks: Array = []
 var _tower_blocks: Array = []
 var traffic: Traffic
 var craters: Array[Crater] = []
+## How many cars were parked here to start with (the same on every machine).
+var parked := 0
 
 
 func generate(seed_value: int, district_style := "docks") -> void:
@@ -89,6 +91,7 @@ func generate(seed_value: int, district_style := "docks") -> void:
 	_skyline()
 	_bounds()
 	add_child(Debris.new())
+	parked = cars.size()
 	for b in buildings:
 		b.make_proxy()
 	for c in cars:

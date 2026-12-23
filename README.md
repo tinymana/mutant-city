@@ -67,3 +67,7 @@ Plays the whole loop headless (destruction, every power, patrol events, Big Mo, 
 - **Crumbling concrete** (`crumble.gd`, `debris.gd`): hits knock out sub-meter blocks around the impact. Holes show the rooms inside and you can fly through them. A floor falls when under 42% of its walls stand.
 - **More to break**: roof water towers and billboards (`roof_prop.gd`), street craters (`crater.gd`), and wrecks whose gas tanks go off.
 - **A city that remembers** (`city_pulse.gd`): shops close, people end up in tents, mood moves prices, crowds and crime. Damage is still there tomorrow; night crews fix about a third of it.
+
+## Co-op
+
+Title screen → PLAY WITH FRIENDS. One player opens their city, others join from the list (same network) or by address (UDP port 24642). The host's machine runs villains and events; each player owns their hero, bill, debt and loot; damage and repairs are shared. See `scripts/autoload/net.gd` and `scripts/hero/remote_hero.gd`. Titans, the arch-nemesis and indoor jobs are solo for now, and traffic and residents are local to each player. Test: `tests/net_test.sh path/to/godot`.

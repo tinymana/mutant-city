@@ -28,6 +28,10 @@ static func receiver_of(collider: Object) -> Object:
 
 ## Hits everything in a sphere. Returns the number of things hit.
 static func hit_sphere(from: Node3D, center: Vector3, radius: float, info: Dictionary, mask: int, cone_dir := Vector3.ZERO, cone_deg := 180.0) -> int:
+	# A friend's power on your screen is only for show: their machine counts the damage.
+	var src: Variant = info.get("source")
+	if is_instance_valid(src) and src is Hero and not (src as Hero).is_local:
+		return 0
 	var space := from.get_world_3d().direct_space_state
 	var shape := SphereShape3D.new()
 	shape.radius = radius
@@ -69,14 +73,14 @@ static func hit_sphere(from: Node3D, center: Vector3, radius: float, info: Dicti
 ## True if a hit came from a hero (counts toward collateral, shows damage numbers).
 static func by_hero(info: Dictionary) -> bool:
 	var src: Variant = info.get("source")
-	return src is Hero and is_instance_valid(src)
+	return is_instance_valid(src) and src is Hero and (src as Hero).is_local
 
 
 static var _stopping := false
 
 ## Hit-stop: the world freezes for a split second on a big hit so it lands with weight.
 static func hitstop(tree: SceneTree, seconds := 0.05) -> void:
-	if _stopping or tree == null or Engine.time_scale < 0.99:
+	if Net.active or _stopping or tree == null or Engine.time_scale < 0.99:
 		return
 	_stopping = true
 	Engine.time_scale = 0.06

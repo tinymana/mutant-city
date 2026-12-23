@@ -207,6 +207,7 @@ func take_hit(info: Dictionary) -> void:
 
 func _break(point: Vector3, kb: Vector3) -> void:
 	broken = true
+	Net.prop_changed(self)
 	var away := global_position - point
 	away.y = 0.0
 	if away.length() < 0.1:
@@ -269,6 +270,7 @@ func restore() -> void:
 	if not broken:
 		return
 	broken = false
+	Net.prop_changed(self)
 	Game.repair_blame(self, global_position)
 	hp = HP[kind]
 	freeze = true

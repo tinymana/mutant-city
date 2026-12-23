@@ -56,6 +56,9 @@ var _crew_check := 1.0
 
 func _ready() -> void:
 	add_to_group("director")
+	stage_changed.connect(func(s: String, t: String, sub: String) -> void: Net.stage(s, t, sub, _hot_spot))
+	caption.connect(Net.caption)
+	progress_changed.connect(Net.progress)
 
 
 ## Patrol begins: no fight, just a district that needs a hero.
@@ -112,14 +115,15 @@ func _process(delta: float) -> void:
 func _roll_event() -> String:
 	var total := 0.0
 	var weights := {}
-	var foe := Rpg.next_nemesis()
+	# Titans and nemeses are solo for now.
+	var foe := Rpg.next_nemesis() if not Net.active else {}
 	if not foe.is_empty() and int(foe["met"]) == 0:
 		return "nemesis"
 	for k in EVENTS:
 		var e: Array = EVENTS[k]
 		if k == "nemesis" and (foe.is_empty() or _since_nemesis < 2):
 			continue
-		if threat < float(e[3]):
+		if threat < float(e[3]) or (Net.active and k == "titan"):
 			continue
 		var w := float(e[2]) * (1.0 + threat / 50.0 * (0.0 if k == "mugging" else 1.0))
 		weights[k] = w

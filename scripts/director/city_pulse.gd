@@ -29,10 +29,14 @@ var _chat := 6.0
 var _heard := {}
 var _heard_t := 99.0
 var _saved := false
+## In a friend's city: it goes in their save, not yours.
+var visiting := false
 
 
 func start() -> void:
-	_restore()
+	visiting = Net.client()
+	if not Net.client():
+		_restore()
 	_measure(true)
 	Game.collateral.connect(func(_a: int, what: String, pos: Vector3) -> void:
 		_heard = {"what": what, "pos": pos}
@@ -113,7 +117,7 @@ func remember() -> void:
 
 
 func _exit_tree() -> void:
-	if district and is_instance_valid(district) and Game.day_ends and not _saved:
+	if district and is_instance_valid(district) and Game.day_ends and not _saved and not visiting:
 		_saved = true
 		remember()
 		Rpg.save_character()

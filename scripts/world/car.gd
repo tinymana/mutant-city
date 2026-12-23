@@ -137,6 +137,7 @@ func take_hit(info: Dictionary) -> void:
 
 func _wreck() -> void:
 	is_wreck = true
+	Net.car_changed(self, false)
 	Comic.sfx(get_tree(), global_position + Vector3.UP * 1.5, "KA-BLAM!", Color(1.0, 0.45, 0.1), 130)
 	Comic.burst(get_tree(), global_position + Vector3.UP, Color(1.0, 0.5, 0.1), 30, 9.0, 0.6, 0.8)
 	for c in _body.get_children():
@@ -163,7 +164,7 @@ func _wreck() -> void:
 	_fire.position.y = 1.4
 	add_child(_fire)
 	wrecked.emit()
-	if randf() < cook_chance:
+	if randf() < cook_chance and not Net.applying and (not Net.client() or _hero_did_it):
 		cook_off()
 
 
@@ -186,6 +187,7 @@ func cook_off() -> void:
 
 func clear_wreck() -> void:
 	cleared = true
+	Net.car_changed(self, true)
 	Game.repair_blame(self, global_position)
 	if _fire:
 		_fire.emitting = false
