@@ -226,7 +226,21 @@ func _attack() -> void:
 		var r := Combat.receiver_of(c)
 		# Bad guys only: teammates never add to your bill.
 		if r is Enemy or r is Titan:
-			r.take_hit({"damage": dmg, "point": p, "source": me if is_instance_valid(me) else null, "color": color, "push": 2.0}), 0.0, [get_rid()])
+			AllyHero.strike(r, {"damage": dmg, "point": p, "color": color, "push": 2.0}, me if is_instance_valid(me) else null), 0.0, [get_rid()])
+
+
+## A teammate lands a hit. In a friend's city the villains live on the host's machine, so
+## the hit is sent there.
+static func strike(r: Object, info: Dictionary, who: Node3D) -> void:
+	if r is Enemy and (r as Enemy).puppet:
+		if not (r as Enemy).dead:
+			Net.hit_foe(r, info)
+		return
+	if r is Titan and (r as Titan).puppet:
+		Net.hit_titan(float(info["damage"]), info["point"], info.has("stun") or info.has("freeze"))
+		return
+	info["source"] = who
+	r.take_hit(info)
 
 
 func _drop_in() -> void:

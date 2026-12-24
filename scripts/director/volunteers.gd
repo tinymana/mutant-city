@@ -27,7 +27,8 @@ static func interval(trust: float) -> float:
 func _process(delta: float) -> void:
 	for c in _crews.duplicate():
 		_work(c, delta)
-	if Game.trust < MIN_TRUST:
+	# With a sidekick around, they do the helping.
+	if Game.trust < MIN_TRUST or not get_tree().get_nodes_in_group("sidekicks").is_empty():
 		_timer = maxf(_timer, 10.0)
 		return
 	_timer -= delta
@@ -98,7 +99,7 @@ func _work(c: Dictionary, delta: float) -> void:
 
 
 ## Fix one piece of the job, the same way a hero would.
-func _fix(job: Dictionary) -> void:
+func _fix(job: Dictionary, credit := "VOLUNTEERS FIXED IT!") -> void:
 	Game.volunteer_fix = true
 	var node: Variant = job["node"]
 	match str(job["type"]):
@@ -116,6 +117,6 @@ func _fix(job: Dictionary) -> void:
 				(node as Civilian).rescue()
 	Game.volunteer_fix = false
 	job.erase("volunteers")
-	Game.bump("volunteer_fixes")
-	Comic.sfx(get_tree(), (job["pos"] as Vector3) + Vector3.UP * 3.0, "VOLUNTEERS FIXED IT!", Color(0.45, 1.0, 0.55), 66)
+	Game.bump("volunteer_fixes" if credit.begins_with("VOLUNTEERS") else "sidekick_fixes")
+	Comic.sfx(get_tree(), (job["pos"] as Vector3) + Vector3.UP * 3.0, credit, Color(0.45, 1.0, 0.55), 66)
 	jobs.scan()

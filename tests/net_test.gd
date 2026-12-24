@@ -71,15 +71,20 @@ func _host() -> void:
 	var m: Node = Net.main
 	await wait(1.0)
 	_calm(m.hero)
+	m.life.sidekick._habit_t = 9999.0
+	m.life.sidekick._job_think = 9999.0
 	# Things that happened before the friend arrives.
 	m.district.buildings[2].damage_floor(0, 99999.0, m.district.buildings[2].global_position, true, m.hero)
 	m.district.cars[4].take_hit({"damage": 999.0, "source": m.hero})
 	check(await until(func() -> bool: return not Net._ready_peers.is_empty(), 60.0), "a friend joins and loads in")
 	var r: RemoteHero = Net.remote(Net.players.keys()[1])
 	check(r != null and r._power_id() == "kinetic", "their hero is here, with their powers")
+	var pal: Variant = Net.sides.get(r.peer)
+	check(is_instance_valid(pal) and pal.ghost and pal.hero_name == Net.players[r.peer]["side"]["name"], "and they brought %s" % (pal.hero_name if is_instance_valid(pal) else "nobody"))
 	var goal: Vector3 = m.district.hero_spawn + Vector3(0, 20, -12)
 	check(await until(func() -> bool: return r.global_position.distance_to(goal) < 6.0), "you see them fly (%s)" % r.global_position)
 	check(await until(func() -> bool: return r._since_attack < 1.0), "you see them use a power")
+	check(await until(func() -> bool: return is_instance_valid(pal) and pal.global_position.distance_to(pal._net_pos) < 3.0 and pal._net_pos.distance_to(m.district.hero_spawn) < 60.0), "their sidekick moves around on your screen")
 	m.director.begin_event("raid")
 	var n0: int = m.director._total
 	check(await until(func() -> bool: return m.director._done >= 1, 40.0), "their punch knocks out one of your raiders (%d of %d)" % [m.director._done, n0])
@@ -183,6 +188,9 @@ func _join() -> void:
 	check(m.district.buildings[2].intact_floors() == 0, "what already fell is down here too")
 	check(m.district.cars[4].is_wreck, "and the wrecked car is wrecked")
 	check(Net.remotes.size() == 1, "the host's hero is here")
+	check(Net.sides.size() == 1 and is_instance_valid(m.life.sidekick) and not m.life.sidekick.ghost, "so is the host's sidekick, and yours")
+	m.life.sidekick._habit_t = 9999.0
+	m.life.sidekick._job_think = 9999.0
 	check(await until(func() -> bool: return Net.enemies.size() > 5), "the host's villains are here (%d)" % Net.enemies.size())
 	m.hero._take_off(false)
 	m.hero.global_position = m.district.hero_spawn + Vector3(0, 20, -12)

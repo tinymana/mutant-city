@@ -95,6 +95,10 @@ func _ready() -> void:
 			Game.set_movement(id)
 			_refresh())
 		mrow.add_child(b)
+	var fresh := UIKit.button("NEW GAME", Color(1.0, 0.7, 0.62), 28)
+	fresh.pressed.connect(_ask_new_game)
+	side.add_child(fresh)
+	side.move_child(fresh, _play.get_index() + 1)
 	var quit := UIKit.button("QUIT", Color(1, 1, 1), 24)
 	quit.pressed.connect(func() -> void: get_tree().quit())
 	side.add_child(quit)
@@ -108,6 +112,40 @@ func _ready() -> void:
 	_play.grab_focus()
 	if Net.active and not Net.hosting:
 		Net.leave()
+
+
+## Starting over is worth one question.
+func _ask_new_game() -> void:
+	var veil := ColorRect.new()
+	veil.color = Color(0.05, 0.03, 0.1, 0.75)
+	veil.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(veil)
+	var mid := CenterContainer.new()
+	mid.set_anchors_preset(Control.PRESET_FULL_RECT)
+	veil.add_child(mid)
+	var box := UIKit.pad(UIKit.panel(UIKit.PAPER), 36, 28)
+	mid.add_child(box)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 18)
+	box.add_child(v)
+	v.add_child(UIKit.label("START OVER?", 54, UIKit.VIOLET))
+	var who := Game.hero_name() if Game.hero_name() != "" else "Your hero"
+	var t := UIKit.label("%s (level %d) retires. You get a new hero, new powers, a new city and a new random sidekick. The old save is set aside, not erased." % [who, Game.level], 24, UIKit.INK, false)
+	t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	t.custom_minimum_size = Vector2(760, 0)
+	v.add_child(t)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 16)
+	v.add_child(row)
+	var no := UIKit.button("KEEP PLAYING", UIKit.GOLD, 32)
+	no.pressed.connect(veil.queue_free)
+	row.add_child(no)
+	var yes := UIKit.button("NEW GAME", Color(1.0, 0.7, 0.62), 32)
+	yes.pressed.connect(func() -> void:
+		Rpg.new_game()
+		get_tree().change_scene_to_file("res://scenes/creator.tscn"))
+	row.add_child(yes)
+	no.grab_focus()
 
 
 func _refresh() -> void:
@@ -133,7 +171,8 @@ func _refresh() -> void:
 		_card.add_child(h)
 		var hint := UIKit.label(r[2], 17, Color(0.3, 0.28, 0.35), false)
 		_card.add_child(hint)
-	_card.add_child(UIKit.label("Level %d hero" % Game.level, 20, UIKit.INK, false))
+	var sk := Rpg.ensure_sidekick()
+	_card.add_child(UIKit.label("Level %d hero  ·  Sidekick: %s" % [Game.level, sk["name"]], 20, UIKit.INK, false))
 
 
 func _start() -> void:

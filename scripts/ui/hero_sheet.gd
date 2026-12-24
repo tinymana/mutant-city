@@ -48,7 +48,7 @@ func _ready() -> void:
 	_tabs = HBoxContainer.new()
 	_tabs.add_theme_constant_override("separation", 12)
 	v.add_child(_tabs)
-	for t in [["gear", "GEAR"], ["powers", "POWERS"], ["missions", "MISSIONS"], ["role", "ROLE"], ["record", "RECORD"]]:
+	for t in [["gear", "GEAR"], ["powers", "POWERS"], ["missions", "MISSIONS"], ["role", "ROLE"], ["sidekick", "SIDEKICK"], ["record", "RECORD"]]:
 		var b := UIKit.button(t[1], Color(1, 1, 1), 28)
 		b.custom_minimum_size.x = 220
 		b.pressed.connect(func() -> void:
@@ -109,6 +109,8 @@ func refresh() -> void:
 			_missions_page()
 		"role":
 			_role_page()
+		"sidekick":
+			_sidekick_page()
 		"record":
 			_record_page()
 
@@ -351,6 +353,43 @@ func _role_page() -> void:
 			r.add_child(b)
 		v.add_child(_text(ro["text"], 21, Color(1, 1, 1)))
 		v.add_child(_text("%s  ·  %s" % [ro["good"], ro["cost"]], 20, Color(0.6, 1.0, 0.7), 1380))
+
+
+# --- Sidekick ----------------------------------------------------------------------
+
+func _sidekick_page() -> void:
+	var list := _scroll(_body)
+	var d := Rpg.ensure_sidekick()
+	var pw: Dictionary = SidekickRoll.POWERS[d["power"]]
+	var hb: Dictionary = SidekickRoll.HABITS[d["habit"]]
+	var v := _card(list, UIKit.GOLD)
+	var r := _row(v)
+	var n := UIKit.label(String(d["name"]).to_upper(), 40, UIKit.GOLD)
+	n.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	r.add_child(n)
+	r.add_child(UIKit.label("FRIENDS LV %d OF %d" % [Sidekick.bond_of(d), Sidekick.BOND_MAX], 26, Color(1.0, 0.7, 0.9)))
+	v.add_child(_text("%s, %s. %s" % [SidekickRoll.CREATURES[d["kind"]]["name"], SidekickRoll.size_word(d["feet"]), d["origin"]], 22, Color(1, 1, 1), 1380))
+	var a := _card(list, pw["color"])
+	a.add_child(UIKit.label("POWER: %s" % String(pw["name"]).to_upper(), 30, pw["color"]))
+	a.add_child(_text(pw["text"], 21, Color(1, 1, 1), 1380))
+	var b := _card(list, Color(1.0, 0.5, 0.4))
+	b.add_child(UIKit.label("PROBLEM: %s" % String(hb["name"]).to_upper(), 30, Color(1.0, 0.6, 0.45)))
+	b.add_child(_text(hb["text"], 21, Color(1, 1, 1), 1380))
+	var c := _card(list, Color(0.5, 0.85, 1.0))
+	c.add_child(UIKit.label("WORKING TOGETHER", 30, Color(0.6, 0.88, 1.0)))
+	c.add_child(_text("Fight and fix things side by side to become better friends. Each level they hit 8% harder and misbehave less. When it's quiet they repair damage near you. Press T to throw them at whatever you're looking at. The heavy ones leave a hole, and it's your hole.", 21, Color(1, 1, 1), 1380))
+	var w := _card(list, Color(0.7, 0.65, 0.85))
+	var wr := _row(w)
+	var wl := UIKit.label("NOT WORKING OUT?", 28, Color(0.85, 0.8, 1.0))
+	wl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	wr.add_child(wl)
+	var cost := Rpg.swap_price()
+	var go := UIKit.button("ROLL A NEW ONE  %d" % cost, UIKit.GOLD, 22)
+	go.disabled = Rpg.clout < cost
+	go.modulate.a = 0.45 if go.disabled else 1.0
+	go.pressed.connect(func() -> void: Rpg.swap_sidekick())
+	wr.add_child(go)
+	w.add_child(_text("Costs Clout, and you start over as strangers. A new game gives you a new one for free.", 20, DIM, 1380))
 
 
 # --- Record: what you owe and what you've earned ------------------------------------

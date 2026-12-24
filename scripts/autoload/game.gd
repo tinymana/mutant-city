@@ -332,6 +332,18 @@ func bump(stat: String, amount := 1) -> void:
 	stats[stat] = stats.get(stat, 0) + amount
 
 
+## A brand-new hero in a brand-new city.
+func fresh_start() -> void:
+	hero = {}
+	career = {}
+	load_career()
+	owed = 0
+	trust = 100.0
+	last_day = {}
+	roll_build()
+	new_district()
+
+
 func new_district() -> void:
 	district_seed = rng.randi()
 
@@ -358,6 +370,7 @@ func _setup_input() -> void:
 	_keys("pool_1", [KEY_X])
 	_keys("pool_2", [KEY_Z])
 	_keys("team", [KEY_G])
+	_keys("sidekick", [KEY_T])
 	_keys("pickup_1", [KEY_1])
 	_keys("pickup_2", [KEY_2])
 	_keys("pickup_3", [KEY_3])

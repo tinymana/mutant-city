@@ -18,6 +18,7 @@ var jobs: CityJobs
 var contacts: Array[Contact] = []
 var heroes: Array[AllyHero] = []
 var team: Array[AllyHero] = []
+var sidekick: Sidekick
 var hint := ""
 ## The door of the indoor job you took, and the job itself once you walk in.
 var door: SiteDoor
@@ -28,6 +29,8 @@ var _mark_t := 1.0
 
 
 func start() -> void:
+	_hire()
+	Rpg.sidekick_changed.connect(_hire)
 	var rng := RandomNumberGenerator.new()
 	rng.randomize()
 	var names := AllyHero.NAMES.duplicate()
@@ -46,6 +49,20 @@ func start() -> void:
 		heroes.append(a)
 
 
+## Your sidekick turns up (or the new one does).
+func _hire() -> void:
+	if is_instance_valid(sidekick):
+		Comic.sfx(get_tree(), sidekick.global_position + Vector3.UP * 3.0, "BYE!", Color(1.0, 0.85, 0.4), 90)
+		Comic.burst(get_tree(), sidekick.global_position + Vector3.UP, Color(1.0, 0.85, 0.4), 20, 6.0)
+		sidekick.queue_free()
+	sidekick = Sidekick.new()
+	add_child(sidekick)
+	sidekick.global_position = hero.global_position + Vector3(3.5, 0.5, -1.5)
+	sidekick.begin(hero, district, Rpg.ensure_sidekick())
+	Net.news()
+	team_changed.emit()
+
+
 ## Contacts live in their own district.
 func move_in(d: District) -> void:
 	_place_contacts(d)
@@ -57,6 +74,8 @@ func move_out(d: District) -> void:
 		# The job moves to a door near you.
 		door = null
 		_door_for = ""
+	if is_instance_valid(sidekick) and sidekick.district == d:
+		sidekick.district = district
 	for a in heroes:
 		if a.district == d:
 			a.district = district
@@ -64,6 +83,8 @@ func move_out(d: District) -> void:
 
 ## Other heroes work the whole city: the ones you left behind turn up where you are.
 func settle(d: District) -> void:
+	if is_instance_valid(sidekick):
+		sidekick.district = d
 	for a in heroes:
 		a.district = d
 		if not a.teamed and a.global_position.distance_to(hero.global_position) > 160.0:
@@ -166,12 +187,16 @@ func enter_site() -> JobSite:
 	site.name = "JobSite"
 	add_child(site)
 	site.open(hero, district, m)
+	if is_instance_valid(sidekick):
+		sidekick._drop_in()
 	for a in team:
 		a._drop_in()
 	site.finished.connect(func(_r: Dictionary) -> void: site.open_back_door())
 	site.left.connect(func() -> void:
 		site = null
 		site_closed.emit()
+		if is_instance_valid(sidekick):
+			sidekick._drop_in()
 		for a in team:
 			a._drop_in())
 	site_opened.emit(site)
@@ -184,6 +209,9 @@ func _process(delta: float) -> void:
 	hint = ""
 	if Net.menu:
 		return
+	if Input.is_action_just_pressed("sidekick") and is_instance_valid(sidekick):
+		if not sidekick.fastball(hero.target_point(hero.target) if hero.target_ok(hero.target) else hero.aim_point()):
+			Sound.play("deny")
 	if site:
 		if site.at_exit() and not hero.downed:
 			hint = "" if site.collapsing else "E: LEAVE" if site.done else "E: WALK OUT (YOU PAY FOR WHAT YOU BROKE)"

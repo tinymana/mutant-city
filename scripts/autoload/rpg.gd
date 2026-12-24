@@ -14,6 +14,7 @@ signal feed(text: String, color: Color)
 signal debt_changed(debt: int)
 signal badge_earned(badge: Dictionary)
 signal pickup_used(id: String)
+signal sidekick_changed
 
 ## City Debt: whatever you broke and never fixed follows you home. While you owe, half of
 ## the XP you earn goes to the city instead of you. Repair work and Clout pay it down.
@@ -154,6 +155,8 @@ var badges: Array = []
 var title := ""
 var tallies := {}
 ## Your arch-nemeses (see nemesis.gd), the ones in jail, and clues about who hires them.
+## Your sidekick (SidekickRoll.roll makes one).
+var sidekick := {}
 var nemeses: Array = []
 var jail: Array = []
 var memos := 0
@@ -224,7 +227,7 @@ func save_character(force := false) -> void:
 		"clout": clout, "gear": gear, "bag": bag, "powers": powers, "missions": missions,
 		"story_done": story_done, "standing": standing, "missions_finished": missions_finished, "next_id": _next_id,
 		"role": role, "debt": debt, "pool": pool, "pickups": pickups, "badges": badges, "title": title, "tallies": tallies,
-		"nemeses": nemeses, "jail": jail, "memos": memos, "blocks": city,
+		"nemeses": nemeses, "jail": jail, "memos": memos, "blocks": city, "sidekick": sidekick,
 	}
 	# Write beside the save and swap it in, so a crash mid-write can't eat your character.
 	var tmp := file + ".tmp"
@@ -248,6 +251,7 @@ func reset() -> void:
 	jail = []
 	memos = 0
 	city = {}
+	sidekick = {}
 	pep_t = 0.0
 	insured_t = 0.0
 	clout = 0
@@ -302,6 +306,49 @@ func load_character() -> void:
 	jail = d.get("jail", [])
 	memos = int(d.get("memos", 0))
 	city = d.get("blocks", {})
+	sidekick = SidekickRoll.checked(d.get("sidekick", {}))
+
+
+## A new game: a new city, new powers and a new sidekick. The old hero's files are set
+## aside with today's date on them, not erased.
+func new_game() -> void:
+	var stamp := Time.get_datetime_string_from_system().replace(":", "-")
+	for f in [file, Game.hero_file, Game.career_file]:
+		if FileAccess.file_exists(f):
+			DirAccess.rename_absolute(ProjectSettings.globalize_path(f), ProjectSettings.globalize_path("%s.%s.old" % [f, stamp]))
+	reset()
+	Game.fresh_start()
+	ensure_sidekick()
+	save_character()
+	changed.emit()
+
+
+## Everybody gets a sidekick. Nobody gets to pick.
+func ensure_sidekick() -> Dictionary:
+	if sidekick.is_empty():
+		sidekick = SidekickRoll.roll(rng)
+		_dirty = true
+	return sidekick
+
+
+func swap_price() -> int:
+	return 60 + Game.level * 25
+
+
+## Let this one go and see who answers the ad.
+func swap_sidekick() -> bool:
+	if clout < swap_price():
+		return false
+	clout -= swap_price()
+	var was: String = sidekick.get("kind", "")
+	for k in 12:
+		sidekick = SidekickRoll.roll(rng)
+		if sidekick["kind"] != was:
+			break
+	_dirty = true
+	sidekick_changed.emit()
+	changed.emit()
+	return true
 
 
 # --- Gear -------------------------------------------------------------------------

@@ -12,7 +12,7 @@ const PORT := 24642
 const BEACON_PORT := 24643
 const MAX_PLAYERS := 8
 ## Players must run the same version.
-const VERSION := 4
+const VERSION := 5
 
 var active := false
 var hosting := false
@@ -22,6 +22,9 @@ var applying := false
 ## peer id -> {name, look, gender, power, movement, level, role}
 var players := {}
 var remotes := {}
+## Friends' sidekicks: peer id -> Sidekick.
+var sides := {}
+var _side_t := 0
 ## Games heard on this network: ip -> {name, players, seen}
 var found := {}
 var public_address := ""
@@ -64,7 +67,7 @@ func _me() -> Dictionary:
 	var b: Dictionary = Game.build
 	return {"name": Game.hero_name() if Game.hero_name() != "" else "Hero", "look": b.get("look", {}) if not Game.has_hero() else Game.hero["look"],
 		"gender": Game.hero.get("gender", "male") if Game.has_hero() else b.get("gender", "male"), "power": b["primary"], "movement": b["movement"], "level": Game.level, "role": Rpg.role,
-		"foe": Rpg.next_nemesis()}
+		"foe": Rpg.next_nemesis(), "side": Rpg.ensure_sidekick()}
 
 
 # --- Hosting and joining ------------------------------------------------------------
@@ -108,6 +111,7 @@ func leave() -> void:
 	menu = false
 	players = {}
 	remotes = {}
+	sides = {}
 	enemies = {}
 	world = {}
 	_ready_peers = {}
@@ -186,6 +190,9 @@ func _on_left(id: int) -> void:
 	if remotes.has(id) and is_instance_valid(remotes[id]):
 		remotes[id].queue_free()
 	remotes.erase(id)
+	if sides.has(id) and is_instance_valid(sides[id]):
+		sides[id].queue_free()
+	sides.erase(id)
 	lobby_changed.emit()
 
 
@@ -246,6 +253,7 @@ func _roster(list: Dictionary) -> void:
 func enter(m: Node) -> void:
 	main = m
 	remotes = {}
+	sides = {}
 	enemies = {}
 	if not active:
 		return
@@ -379,8 +387,65 @@ func _place_remotes() -> void:
 		r.position = main.district.hero_spawn + Vector3(2.0 + remotes.size(), 0, 0)
 		main.add_child(r)
 		remotes[id] = r
+		_place_side(id)
 	if main.get("hud"):
 		main.hud._update_party()
+
+
+## A friend's sidekick comes along.
+func _place_side(id: int) -> void:
+	if sides.has(id) and is_instance_valid(sides[id]):
+		sides[id].queue_free()
+	sides.erase(id)
+	var d := SidekickRoll.checked(players[id].get("side", {}))
+	if d.is_empty() or not remotes.has(id):
+		return
+	var s := Sidekick.new()
+	s.ghost = true
+	main.add_child(s)
+	s.global_position = remotes[id].global_position + Vector3(2, 0, 0)
+	s.begin(remotes[id], main.district, d)
+	sides[id] = s
+
+
+## Tell the others about you again (a new sidekick, a new level).
+func news() -> void:
+	if active and main and is_instance_valid(main) and not multiplayer.get_peers().is_empty():
+		players[my_id()] = _me()
+		_new_side.rpc(Rpg.sidekick)
+
+
+@rpc("any_peer", "reliable")
+func _new_side(d: Dictionary) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if players.has(id) and main and is_instance_valid(main):
+		players[id]["side"] = d
+		_place_side(id)
+
+
+func sidekick_at(s: Sidekick) -> void:
+	_side_t += 1
+	if active and _side_t % 6 == 0 and not multiplayer.get_peers().is_empty():
+		_side_at.rpc(s.global_position, s._face, s.flying or s._air)
+
+
+@rpc("any_peer", "unreliable_ordered")
+func _side_at(pos: Vector3, yaw: float, up: bool) -> void:
+	var s: Variant = sides.get(multiplayer.get_remote_sender_id())
+	if is_instance_valid(s):
+		s.hear(pos, yaw, up)
+
+
+func sidekick_does(s: Sidekick, what: String, at: Vector3) -> void:
+	if active and not s.ghost and not multiplayer.get_peers().is_empty():
+		_side_does.rpc(what, at)
+
+
+@rpc("any_peer", "reliable")
+func _side_does(what: String, at: Vector3) -> void:
+	var s: Variant = sides.get(multiplayer.get_remote_sender_id())
+	if is_instance_valid(s):
+		s.act(what, at)
 
 
 func remote(id: int) -> RemoteHero:

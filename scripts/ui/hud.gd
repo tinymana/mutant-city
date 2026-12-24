@@ -50,6 +50,8 @@ var _mission_box: PanelContainer
 var _feed: VBoxContainer
 var _party: VBoxContainer
 var _strip: IslandStrip
+var _side_bar: ProgressBar
+var _side_line: Label
 var _hint_box: PanelContainer
 var _hint: Label
 var _day_bar: ProgressBar
@@ -149,7 +151,7 @@ func bind(m: Node) -> void:
 	m.life.site_closed.connect(_on_site_closed)
 	_update_pickups()
 	if Rpg.role == "":
-		get_tree().create_timer(6.0).timeout.connect(func() -> void: show_caption("Pick your hero role: press I and open ROLE. The first one is free.", 7.0))
+		get_tree().create_timer(14.0).timeout.connect(func() -> void: show_caption("Pick your hero role: press I and open ROLE. The first one is free.", 7.0))
 	if Rpg.debt > 0:
 		add_feed("You owe the city %s. City jobs pay it down." % Game.money(Rpg.debt), Color(1.0, 0.6, 0.45))
 	Rpg.changed.connect(_update_missions)
@@ -160,6 +162,9 @@ func bind(m: Node) -> void:
 		_open_sheet()
 		sheet.open_contact(c))
 	m.life.team_changed.connect(_update_party)
+	_update_party()
+	Rpg.sidekick_changed.connect(func() -> void: get_tree().create_timer(0.4).timeout.connect(meet_sidekick))
+	get_tree().create_timer(2.0).timeout.connect(meet_sidekick)
 	Net.lobby_changed.connect(_update_party)
 	_update_missions()
 	_on_trust(Game.trust)
@@ -185,6 +190,11 @@ func _process(delta: float) -> void:
 		var h: String = main.life.hint
 		_hint_box.visible = h != "" and not _frozen() and not _prompt_box.visible
 		_hint.text = h
+	# The team list makes room for whatever the caption is saying.
+	var low := 118.0
+	if _caption_t > 0.0 and _caption_box.visible:
+		low = maxf(low, _caption_box.position.y + _caption_box.size.y + 18.0)
+	_party.position.y = lerpf(_party.position.y, low, 1.0 - exp(-14.0 * delta))
 	if _caption_t > 0.0:
 		_caption_t -= delta
 		if _caption_t <= 0.0:
@@ -235,6 +245,10 @@ func _process(delta: float) -> void:
 		_event_bar.add_theme_stylebox_override("fill", _fill_style(Color(0.35, 0.85, 0.45).lerp(UIKit.RED, th / 100.0)))
 		var wrecks: int = main.director.wreck_spots().size()
 		_event_sub.text = "Threat: %s%s · R: radio" % ["LOW" if th < 30.0 else ("RISING" if th < 60.0 else "HIGH"), (" · %d wreck%s drawing trouble" % [wrecks, "" if wrecks == 1 else "s"]) if wrecks > 0 else ""]
+	if _side_bar and is_instance_valid(main.life.sidekick):
+		var sk: Sidekick = main.life.sidekick
+		_side_bar.value = 1.0 - sk.fast_t / Sidekick.FASTBALL
+		_side_line.text = "Friends LV %d  ·  %s" % [sk.bond(), "T: THROW THEM" if sk.fast_t <= 0.0 else "ready in %ds" % int(ceil(sk.fast_t))]
 	for fr in _friends:
 		if is_instance_valid(fr[0]):
 			(fr[1] as ProgressBar).value = fr[0].hp / fr[0].max_hp
@@ -502,6 +516,7 @@ func _update_party() -> void:
 		c.queue_free()
 	var team: Array = main.life.team
 	_friends.clear()
+	_side_panel()
 	if not Net.remotes.is_empty():
 		_party.add_child(UIKit.outlined("FRIENDS", 28, Color(0.55, 1.0, 0.65)))
 	for id in Net.remotes:
@@ -532,6 +547,37 @@ func _update_party() -> void:
 		p.add_child(v)
 		v.add_child(UIKit.label("%s   LV %d" % [a.hero_name, a.level], 23, Color(1, 1, 1)))
 		v.add_child(UIKit.label("%s  ·  %s" % [Game.POWER_SETS[a.power]["name"], a.group_name], 17, a.color, false))
+
+
+## Your sidekick: who they are, how close you are, and when you can throw them again.
+func _side_panel() -> void:
+	_side_bar = null
+	var d := Rpg.sidekick
+	if d.is_empty():
+		return
+	var p := UIKit.pad(UIKit.panel(UIKit.NIGHT), 16, 8)
+	p.custom_minimum_size = Vector2(290, 0)
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_party.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 4)
+	p.add_child(v)
+	v.add_child(UIKit.label(String(d["name"]).to_upper(), 23, UIKit.GOLD))
+	_side_line = UIKit.label("", 17, Color(1, 1, 1), false)
+	v.add_child(_side_line)
+	_side_bar = UIKit.bar(UIKit.GOLD, 10)
+	v.add_child(_side_bar)
+
+
+## The first time you meet.
+func meet_sidekick() -> void:
+	var d := Rpg.sidekick
+	if d.is_empty() or int(d["met"]) > 0:
+		return
+	d["met"] = 1
+	Rpg._dirty = true
+	_pop("MEET %s!" % String(d["name"]).to_upper())
+	show_caption("Your new sidekick is %s. %s Power: %s. Problem: %s Press T to throw them at something." % [SidekickRoll.size_word(d["feet"]), d["origin"], SidekickRoll.POWERS[d["power"]]["name"], SidekickRoll.HABITS[d["habit"]]["text"]], 11.0)
 
 
 func _build_hint(root: Control) -> void:
@@ -780,7 +826,7 @@ func _build_pause(root: Control) -> Control:
 		"Powers cost endurance (blue bar) · Flying: Shift afterburner, Ctrl barrel roll\n" +
 		"Careful! What YOU break costs trust until you fix it (rebuild, clear, help up)\n" +
 		"F movement power · E talk or work (hold) · R radio (find trouble)\n" +
-		"X, Z extra powers · 1-4 pick-me-ups · I hero sheet: role, gear, missions · G team up\n" +
+		"X, Z extra powers · 1-4 pick-me-ups · I hero sheet: role, gear, missions · G team up · T throw your sidekick\n" +
 		"Esc pause · Controller supported", 20, UIKit.INK, false)
 	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(help)

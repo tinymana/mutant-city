@@ -9,7 +9,7 @@ var _failed := 0
 
 
 func _ready() -> void:
-	get_tree().create_timer(560.0, true, false, true).timeout.connect(func() -> void:
+	get_tree().create_timer(600.0, true, false, true).timeout.connect(func() -> void:
 		printerr("FAIL: smoke test timed out")
 		get_tree().quit(99))
 	_run.call_deferred()
@@ -55,6 +55,8 @@ func _run() -> void:
 	var district: District = main.district
 	var hero: Hero = main.hero
 	var director: ThreatDirector = main.director
+	# The sidekick sits out until their own part of the test: they break things.
+	main.life.sidekick.process_mode = Node.PROCESS_MODE_DISABLED
 	check(district.buildings.size() >= 25, "district has buildings (%d)" % district.buildings.size())
 	check(district.cars.size() >= 10, "district has parked cars (%d)" % district.cars.size())
 	check(district.intersections.size() == 45, "street grid has 45 intersections")
@@ -324,6 +326,11 @@ func _run() -> void:
 	check(hero.target == null, "the lock drops when the target goes down")
 
 	# Collateral: what YOU break is owed until you fix it; villain damage doesn't count.
+	# Shots fired a moment ago are still in the air: clear them first.
+	for pj in main.get_children():
+		if pj is Projectile:
+			pj.queue_free()
+	await _frames(20)
 	game.reset_stats()
 	var standing: Array = []
 	for bb in district.buildings:
@@ -335,15 +342,23 @@ func _run() -> void:
 	for cz in district.civilians.duplicate():
 		if is_instance_valid(cz) and cz.global_position.distance_to(mine.global_position) < 45.0:
 			cz.global_position += Vector3(0, 0, 60.0 if cz.global_position.z < 0.0 else -60.0)
+			cz._flee_time = 0.0
+			cz._pause = 60.0
+	for vv in district.traffic.vehicles.duplicate():
+		if is_instance_valid(vv) and vv.global_position.distance_to(mine.global_position) < 70.0:
+			vv.queue_free()
 	mine.damage_floor(0, 99999.0, mine.global_position, true)
 	await _frames(30)
 	check(game.trust < 100.0 and game.owed > 0, "knocking a building down costs trust (%d%%, owe %s)" % [int(game.trust), game.money(game.owed)])
 	var meter: WreckMeter = main.hud.wreck
 	check(meter.visible and meter.total >= 150000 and meter.tier >= 1, "the big damage counter rolls up (%s, %s)" % [WreckMeter.commas(meter.total), meter._title.text])
 	var t_mine: float = game.trust
+	var charged: Array = []
+	var note := func(am: int, wh: String, po: Vector3) -> void: charged.append("%s %s at %s" % [game.money(am), wh, po])
+	game.collateral.connect(note)
 	theirs.damage_floor(0, 99999.0, theirs.global_position)
 	await _frames(30)
-	check(is_equal_approx(game.trust, t_mine), "villain damage doesn't count against you")
+	check(is_equal_approx(game.trust, t_mine), "villain damage doesn't count against you %s, building at %s" % [charged, mine.global_position])
 	var guard := 0
 	while mine.needs_repair() and guard < 40:
 		mine.repair_step()
@@ -996,6 +1011,122 @@ func _run() -> void:
 	game.trust = 100.0
 	game.level = 5
 	hero.refresh_stats()
+
+	# Sidekicks: random, useful, expensive.
+	var srng := RandomNumberGenerator.new()
+	srng.seed = 7
+	var kinds_seen := {}
+	var names_seen := {}
+	for k in 200:
+		var rolled := SidekickRoll.roll(srng)
+		kinds_seen[rolled["kind"]] = true
+		names_seen["%s %s %s" % [rolled["name"], rolled["power"], rolled["habit"]]] = true
+		if k == 0:
+			check(SidekickRoll.checked(JSON.parse_string(JSON.stringify(rolled))) == rolled, "a sidekick survives being saved (%s)" % rolled["name"])
+	check(kinds_seen.size() == SidekickRoll.CREATURES.size() and names_seen.size() > 180, "sidekicks really are random (%d creatures, %d different in 200)" % [kinds_seen.size(), names_seen.size()])
+	Rpg.ensure_sidekick()
+	main.life._hire()
+	await _frames(2)
+	check(is_instance_valid(main.life.sidekick) and main.life.sidekick.hero_name == Rpg.sidekick["name"], "you have one: %s" % Rpg.sidekick["name"])
+	director.set_process(false)
+	for e in get_tree().get_nodes_in_group("enemies"):
+		e.queue_free()
+	hero.downed = false
+	hero.max_hp = 999999.0
+	hero.hp = 999999.0
+	hero.velocity = Vector3.ZERO
+	hero.global_position = district.intersections[17] + Vector3(0, 0.3, 0)
+	var kn := 0
+	for kd in SidekickRoll.CREATURES:
+		var sd := SidekickRoll.roll(srng)
+		sd["kind"] = kd
+		sd["power"] = SidekickRoll.POWERS.keys()[kn % 6]
+		sd["feet"] = 10.0 if kn % 2 == 0 else 3.0
+		sd["habit"] = "narrator"
+		kn += 1
+		Rpg.sidekick = sd
+		main.life._hire()
+		var sk: Sidekick = main.life.sidekick
+		sk._job_think = 99.0
+		var bully := Enemy.new()
+		bully.setup("brute", hero, district, 40.0)
+		main.add_child(bully)
+		bully.global_position = hero.global_position + Vector3(9, 0.2, 3)
+		bully.aggro = true
+		sk._shoot = 0.0
+		var h0 := bully.hp
+		for w in 40:
+			await _frames(6)
+			if bully.hp < h0:
+				break
+		check(bully.hp < h0, "%s (%s ft, %s) lands a hit" % [kd, sd["feet"], sd["power"]])
+		bully.queue_free()
+		await _frames(2)
+	var pal: Sidekick = main.life.sidekick
+	var mark2 := Enemy.new()
+	mark2.setup("thug", hero, district)
+	main.add_child(mark2)
+	mark2.global_position = hero.global_position + Vector3(0, 0.2, 22)
+	await _frames(3)
+	var hp_m := mark2.hp
+	check(pal.fastball(mark2.global_position + Vector3.UP) and not pal.fastball(mark2.global_position), "T throws your sidekick, then you wait")
+	await _frames(100)
+	check(not is_instance_valid(mark2) or mark2.dead or mark2.hp < hp_m, "and it hurts")
+	if is_instance_valid(mark2):
+		mark2.queue_free()
+	hero.global_position += Vector3(0, 0, 40)
+	await _frames(240)
+	check(pal.global_position.distance_to(hero.global_position) < 12.0, "they keep up with you (%.1f m)" % pal.global_position.distance_to(hero.global_position))
+	# Bad habits.
+	pal._nap = 0.0
+	for hb in SidekickRoll.HABITS:
+		pal.data["habit"] = hb
+		Rpg.pickups = {}
+		game.owed = 0
+		pal.global_position = hero.global_position + Vector3(4, 0.3, 0)
+		pal.misbehave()
+		await _frames(2)
+		if hb in ["clumsy", "hugger", "hungry", "cannonball"]:
+			check(game.owed > 0 or hb in ["hugger", "cannonball"], "%s costs you %s" % [hb, game.money(game.owed)])
+	pal._nap = 0.0
+	# They fix things when it's quiet.
+	game.owed = 0
+	for j in main.jobs.jobs.duplicate():
+		main.jobs._remove(j)
+	for dd in City.built():
+		for pp in dd.props:
+			if pp.broken:
+				pp.restore()
+	var fixme: Prop = null
+	for pp in district.props:
+		if pp.kind in ["trash", "bench", "newsbox", "mailbox"] and pp.global_position.distance_to(hero.global_position) < 34.0 and pp.global_position.distance_to(hero.global_position) > 8.0:
+			fixme = pp
+	fixme.take_hit({"damage": 9999.0, "source": null, "point": fixme.global_position + Vector3.LEFT})
+	main.jobs.scan()
+	pal.data["habit"] = "narrator"
+	pal._job_think = 0.0
+	pal.foe = null
+	for w in 160:
+		await _frames(6)
+		if not fixme.broken:
+			break
+	check(not fixme.broken, "a quiet sidekick fixes a broken %s" % fixme.kind)
+	var bond0 := pal.bond()
+	pal.closer(200)
+	check(pal.bond() > bond0, "you become better friends (level %d)" % pal.bond())
+	Rpg.clout = 5000
+	var old_name: String = Rpg.sidekick["name"]
+	check(Rpg.swap_sidekick() and Rpg.sidekick["name"] != old_name, "you can trade %s for %s" % [old_name, Rpg.sidekick["name"]])
+	main.hud._open_sheet()
+	main.hud.sheet.open("sidekick")
+	await _frames(3)
+	main.hud.sheet.close()
+	await _frames(3)
+	pal = main.life.sidekick
+	pal._habit_t = 9999.0
+	director.set_process(true)
+	game.owed = 0
+	game.trust = 100.0
 
 	# The island: fly the length of it and back, breaking something on the way.
 	var city: City = main.city
