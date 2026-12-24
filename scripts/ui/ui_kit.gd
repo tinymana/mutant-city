@@ -113,6 +113,8 @@ static func button(text: String, bg := GOLD, size := 34) -> Button:
 	b.add_theme_stylebox_override("hover", hover)
 	b.add_theme_stylebox_override("pressed", pressed)
 	b.add_theme_stylebox_override("focus", focus)
+	b.add_theme_stylebox_override("disabled", panel_style(bg.lerp(Color(0.62, 0.6, 0.68), 0.55), 4, 2))
+	b.add_theme_color_override("font_disabled_color", INK)
 	b.custom_minimum_size = Vector2(0, size + 26)
 	b.pressed.connect(func() -> void: Sound.play("click"))
 	return b

@@ -21,6 +21,8 @@ var _dusk := -1.0
 
 
 func _ready() -> void:
+	if Game.career.is_empty():
+		Game.load_career()
 	Game.reset_stats()
 	if Game.district_seed == 0:
 		Game.new_district()
@@ -88,6 +90,10 @@ func _ready() -> void:
 		director.start_titan()
 	else:
 		director.start()
+		if YearBook.jailed():
+			life.go_to_jail()
+		elif int(Game.career.get("probation", 0)) > 0:
+			get_tree().create_timer(9.0).timeout.connect(func() -> void: hud.show_caption("You're on probation for %d more month%s. Everything you break costs 25%% extra." % [int(Game.career["probation"]), "" if int(Game.career["probation"]) == 1 else "s"], 7.0))
 
 
 ## A district finished building nearby: fill it with people who know you.
@@ -95,6 +101,8 @@ func _meet(d: District) -> void:
 	d.floors_lost.connect(func(n: int) -> void: director.threat = minf(100.0, director.threat + n))
 	d.traffic.jammed.connect(jobs.add_traffic_job)
 	life.move_in(d)
+	if int(Game.career.get("statue", 0)) > 0:
+		Statue.put(d, hero.avatar.look, Game.build.get("gender", "male"), int(Game.career["statue"]))
 	pulse.move_in(d)
 
 

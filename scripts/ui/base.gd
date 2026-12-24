@@ -163,6 +163,10 @@ func _accolades() -> void:
 	_sign("DAYS ON PATROL\n%d" % int(c.get("day", 0)), Vector3(4.6, 2.6, -4.8), 34, Color(1, 1, 1))
 	_sign("BIGGEST WRECK\n%s" % WreckMeter.commas(int(c.get("best_wreck", 0))), Vector3(4.6, 1.6, -4.8), 30, Color(1.0, 0.55, 0.4))
 	_sign("GOOD %d · MIXED %d · BAD %d" % [int(c.get("good", 0)), int(c.get("neutral", 0)), int(c.get("bad", 0))], Vector3(4.6, 0.95, -4.8), 22, Color(0.8, 0.8, 1.0))
+	var past: Array = c.get("reports", [])
+	if not past.is_empty():
+		var lg := str(past[-1]["grade"])
+		_sign("YEAR %d GRADE: %s" % [int(past[-1]["year"]), lg], Vector3(4.6, 3.05 + 0.25, -4.8), 34, (YearBook.COLORS[lg] as Color).lightened(0.35))
 	# Gazette clippings pinned to the left wall, newest first.
 	var clips: Array = c.get("clippings", [])
 	var shown := 0
@@ -235,7 +239,7 @@ func _build_news() -> void:
 	var brand := UIKit.outlined("MUTANT CITY NIGHTLY NEWS", 44, UIKit.RED)
 	brand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(brand)
-	top.add_child(UIKit.label("DAY %d · ● LIVE" % int(r.get("day", 0)), 26, Color(1, 0.35, 0.3)))
+	top.add_child(UIKit.label("%s · ● LIVE" % (("%s, YEAR %d" % [str(r["month"]).to_upper(), int(r["year"])]) if r.has("month") else "DAY %d" % int(r.get("day", 0))), 26, Color(1, 0.35, 0.3)))
 	var banner := UIKit.pad(UIKit.panel(tone[1]), 18, 6)
 	v.add_child(banner)
 	var bl := UIKit.label("%s  ·  with %s" % [tone[0], NightlyNews.ANCHOR], 26, UIKit.INK)
@@ -247,6 +251,11 @@ func _build_news() -> void:
 	v.add_child(_headline)
 	if r.get("keys", false):
 		v.add_child(UIKit.outlined("BREAKING: THE MAYOR HANDS OUR HERO THE KEYS TO THE CITY!", 34, UIKit.GOLD))
+	if r.has("memo"):
+		var ml := UIKit.label(str(r["memo"]), 28, UIKit.GOLD)
+		ml.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		ml.custom_minimum_size = Vector2(1100, 0)
+		v.add_child(ml)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 36)
 	v.add_child(row)
@@ -284,7 +293,8 @@ func _build_news() -> void:
 	bgap.custom_minimum_size = Vector2(0, 4)
 	v.add_child(bgap)
 	v.add_child(buttons)
-	var next := UIKit.button("NEXT DAY")
+	var due := Game.career.get("report") is Dictionary
+	var next := UIKit.button("SEE YOUR REPORT CARD" if due else "NEXT DAY")
 	next.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	next.pressed.connect(_next_day)
 	buttons.add_child(next)
@@ -314,12 +324,19 @@ func _build_news() -> void:
 		_news.visible = true
 		_small.visible = false)
 	_small.add_child(again)
-	var next2 := UIKit.button("NEXT DAY", UIKit.GOLD, 26)
+	var next2 := UIKit.button("REPORT CARD" if due else "NEXT DAY", UIKit.GOLD, 26)
 	next2.pressed.connect(_next_day)
 	_small.add_child(next2)
 
 
 func _next_day() -> void:
+	if Game.career.get("report") is Dictionary:
+		_news.visible = false
+		_small.visible = false
+		var card := ReportCard.new()
+		_ui.add_child(card)
+		card.show_card(Game.career["report"])
+		return
 	Game.last_day = {}
 	get_tree().change_scene_to_file("res://scenes/city_map.tscn")
 

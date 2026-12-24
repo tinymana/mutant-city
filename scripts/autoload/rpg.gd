@@ -46,6 +46,8 @@ const BADGES := [
 	{"id": "b_smash", "name": "You Break It, You Buy It", "text": "Break 40 things that weren't yours", "key": "smashed", "need": 40},
 	{"id": "b_foil", "name": "Read the Fine Print", "text": "Foil 10 frame-ups", "key": "foiled", "need": 10},
 	{"id": "b_nem", "name": "Return to Sender", "text": "Put an arch-nemesis in jail", "key": "jailed", "need": 1},
+	{"id": "b_year", "name": "Hero of the Year", "text": "Get an A on the mayor's report card", "key": "year_a", "need": 1},
+	{"id": "b_time", "name": "Good Behavior", "text": "Serve a whole jail sentence", "key": "time_served", "need": 1},
 	{"id": "b_event", "name": "Always On Call", "text": "Win 20 events", "key": "event_won", "need": 20},
 ]
 

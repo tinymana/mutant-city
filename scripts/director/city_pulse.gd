@@ -83,7 +83,7 @@ func _animals(district: District) -> void:
 	for i in 4:
 		var d := StreetDog.new()
 		district.add_child(d)
-		var walkers := district.civilians.filter(func(c: Civilian) -> bool: return is_instance_valid(c))
+		var walkers := district.civilians.filter(func(c: Variant) -> bool: return is_instance_valid(c))
 		if walkers.is_empty():
 			break
 		d.setup(walkers[(i * 7) % walkers.size()], hero)

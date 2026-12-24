@@ -180,17 +180,33 @@ func refresh_door() -> void:
 
 
 func enter_site() -> JobSite:
-	var m := Rpg.site_mission()
+	return _open_site(Rpg.site_mission())
+
+
+## You failed the year. Chores first, city second.
+func go_to_jail() -> JobSite:
+	var st := _open_site({"id": "jail%d" % int(YearBook.year()["num"]), "kind": "jail", "chores": int(Game.career.get("sentence", 5))})
+	if st and is_instance_valid(sidekick):
+		# Sidekicks wait outside.
+		sidekick.process_mode = Node.PROCESS_MODE_DISABLED
+		st.left.connect(func() -> void:
+			sidekick.process_mode = Node.PROCESS_MODE_INHERIT
+			sidekick.shout("I WAITED THE WHOLE TIME!", 90))
+	return st
+
+
+func _open_site(m: Dictionary) -> JobSite:
 	if m.is_empty() or site != null:
 		return null
 	site = JobSite.new()
 	site.name = "JobSite"
 	add_child(site)
 	site.open(hero, district, m)
-	if is_instance_valid(sidekick):
-		sidekick._drop_in()
-	for a in team:
-		a._drop_in()
+	if site.kind != "jail":
+		if is_instance_valid(sidekick):
+			sidekick._drop_in()
+		for a in team:
+			a._drop_in()
 	site.finished.connect(func(_r: Dictionary) -> void: site.open_back_door())
 	site.left.connect(func() -> void:
 		site = null
@@ -214,8 +230,9 @@ func _process(delta: float) -> void:
 			Sound.play("deny")
 	if site:
 		if site.at_exit() and not hero.downed:
-			hint = "" if site.collapsing else "E: LEAVE" if site.done else "E: WALK OUT (YOU PAY FOR WHAT YOU BROKE)"
-			if Input.is_action_just_pressed("interact") and not site.collapsing:
+			var locked: bool = site.collapsing or (site.kind == "jail" and not site.done)
+			hint = "" if locked else "E: LEAVE" if site.done else "E: WALK OUT (YOU PAY FOR WHAT YOU BROKE)"
+			if Input.is_action_just_pressed("interact") and not locked:
 				site.leave()
 		return
 	refresh_door()

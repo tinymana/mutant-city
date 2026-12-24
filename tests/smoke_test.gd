@@ -1077,7 +1077,11 @@ func _run() -> void:
 	hero.global_position += Vector3(0, 0, 40)
 	await _frames(240)
 	check(pal.global_position.distance_to(hero.global_position) < 12.0, "they keep up with you (%.1f m)" % pal.global_position.distance_to(hero.global_position))
-	# Bad habits.
+	# Bad habits. (Everything standing again first, or there's nothing left to bump into.)
+	for dd in City.built():
+		for pp in dd.props:
+			if pp.broken:
+				pp.restore()
 	pal._nap = 0.0
 	for hb in SidekickRoll.HABITS:
 		pal.data["habit"] = hb
@@ -1127,6 +1131,117 @@ func _run() -> void:
 	director.set_process(true)
 	game.owed = 0
 	game.trust = 100.0
+
+	# The mayor's report card.
+	game.career_file = "user://smoke_career.json"
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(game.career_file))
+	game.career = {}
+	game.load_career()
+	Rpg.debt = 0
+	Rpg.clout = 0
+	var angel := {"rescued": 6, "helped": 2, "kos": 50, "events_won": 3}
+	var okay := {"rescued": 2, "kos": 14, "events_won": 1, "residents_hurt": 1}
+	var menace := {"kos": 12, "events_lost": 2, "residents_hurt": 7}
+	var marks := {}
+	for who in [["A", angel, 98.0, 0, 0], ["C", okay, 70.0, 500000, 400000], ["F", menace, 20.0, 3000000, 2000000]]:
+		game.career["year"] = YearBook.blank(1)
+		for mo in 12:
+			YearBook.add_day(who[1], who[2], who[3])
+		var gr := YearBook.grade(game.career["year"], who[4])
+		marks[who[0]] = gr["grade"]
+	check(marks == {"A": "A", "C": "C", "F": "F"}, "angels get an A, menaces get an F %s" % marks)
+	game.career["year"] = YearBook.blank(1)
+	for mo in 5:
+		YearBook.add_day(angel, 98.0, 0)
+	game.stats = angel.duplicate()
+	game.trust = 98.0
+	game.owed = 0
+	var june: Dictionary = game.end_day("The Docks", 3)
+	check(june["month"] == "June" and String(june.get("memo", "")).contains("MID-YEAR"), "June brings a note: %s" % june.get("memo", ""))
+	for mo in 6:
+		game.stats = angel.duplicate()
+		game.owed = 0
+		june = game.end_day("The Docks", 3)
+	check(june["month"] == "December" and june.get("report", false) and game.career["report"]["grade"] == "A", "December brings the report card")
+	check(int(game.career["statue"]) == 1 and Rpg.clout > 0 and int(game.career["year"]["num"]) == 2, "an A gets a statue, Clout and a new year")
+	game.load_career()
+	check(game.career["report"]["grade"] == "A" and int(game.career["statue"]) == 1, "it survives closing the game")
+	Statue.put(district, hero.avatar.look, "male", 1)
+	await _frames(3)
+	check(district.get_node_or_null("Statue") != null, "there's a statue of you in the plaza")
+	var cardui := ReportCard.new()
+	main.hud.get_child(0).add_child(cardui)
+	cardui.show_card(game.career["report"])
+	await _frames(5)
+	cardui.queue_free()
+	game.career["probation"] = 2
+	game.owed = 0
+	game.cause_damage(1000, 0.0, Vector3.ZERO, "test")
+	check(game.owed == 1250, "on probation everything costs 25% extra")
+	game.career["probation"] = 0
+	game.career["year"] = YearBook.blank(2)
+	for mo in 12:
+		YearBook.add_day(menace, 20.0, 3000000)
+	Rpg.clout = 0
+	YearBook.finish()
+	check(YearBook.jailed() and not YearBook.pay_bail(), "an F means jail, and bail isn't free")
+	var term := int(game.career["sentence"])
+	for e in get_tree().get_nodes_in_group("enemies"):
+		e.queue_free()
+	hero.downed = false
+	hero.max_hp = 999999.0
+	hero.hp = 999999.0
+	hero.bubble_t = 0.0
+	var cell: JobSite = main.life.go_to_jail()
+	await _frames(24)
+	check(cell.kind == "jail" and cell.goals_left() == term and cell.enemies.size() == 12, "jail has %d chores and %d cellmates" % [cell.goals_left(), cell.enemies.size()])
+	var apart := true
+	for ga in cell.goals:
+		for gb in cell.goals:
+			if ga["pos"] != gb["pos"] and (ga["pos"] as Vector3).distance_to(gb["pos"]) < 3.0:
+				apart = false
+	check(apart, "chores aren't piled on top of each other")
+	var minding := cell.enemies.filter(func(q: Enemy) -> bool: return not q.aggro).size()
+	check(minding >= 9, "most inmates mind their own business (%d of 12)" % minding)
+	for q in cell.enemies:
+		q.set_physics_process(false)
+	hero.global_position = cell.exit_pos + Vector3(0.5, 0.2, 0)
+	await _frames(4)
+	check(main.life.hint == "" and cell.prompt.contains("BREAK OUT"), "the front door is locked, but it's only a door")
+	(cell.items[0] as Breakable).take_hit({"damage": 9999.0, "source": hero})
+	await _frames(3)
+	check(cell.goals_left() == term + 1 and int(game.career["sentence"]) == term + 1, "breaking things in jail adds a chore")
+	hero.global_position = (cell.goals[0]["pos"] as Vector3) + Vector3(-1.7, 0.2, 0)
+	hero.velocity = Vector3.ZERO
+	Input.action_press("interact")
+	await _frames(215)
+	Input.action_release("interact")
+	check(cell.goals_left() == term, "holding E does a chore (%s)" % cell.prompt)
+	for ga in cell.goals.duplicate():
+		if ga["type"] == "chore":
+			cell.complete(ga)
+	check(cell.done and not YearBook.jailed() and main.hud._pop != null, "chores done: you're free")
+	cell.leave()
+	await _frames(5)
+	check(main.life.site == null and main.life.sidekick.process_mode == Node.PROCESS_MODE_INHERIT, "back on the street, and your sidekick waited")
+	game.career["sentence"] = 5
+	game.owed = 0
+	game.trust = 100.0
+	cell = main.life.go_to_jail()
+	await _frames(12)
+	for ga in cell.goals:
+		if ga["type"] == "breakout":
+			cell.complete(ga)
+			break
+	await _frames(4)
+	check(main.life.site == null and not YearBook.jailed() and game.owed >= 500000 and int(YearBook.year()["damage"]) >= 2000000, "or go through the wall, and pay for it (%s)" % game.money(game.owed))
+	game.career = {}
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(game.career_file))
+	game.load_career()
+	game.owed = 0
+	game.trust = 100.0
+	game.reset_stats()
+	Rpg.debt = 0
 
 	# The island: fly the length of it and back, breaking something on the way.
 	var city: City = main.city

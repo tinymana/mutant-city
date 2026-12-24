@@ -410,6 +410,17 @@ func _record_page() -> void:
 		b.pressed.connect(func() -> void: Rpg.buy_out_debt())
 		r.add_child(b)
 	v.add_child(_text("Half of the XP you earn from fighting goes to the city until this is paid. City jobs pay it down faster, and you keep all of that XP." if owe else "You don't owe anybody anything. Things you break and leave broken end up here.", 21, DIM, 1380))
+	var yr := YearBook.year()
+	var sofar := YearBook.grade(yr, Rpg.debt)
+	var yv := _card(list, YearBook.COLORS[sofar["grade"]].lightened(0.25))
+	var yh := _row(yv)
+	var yn := UIKit.label("YEAR %d REPORT CARD  ·  %d OF 12 MONTHS" % [int(yr["num"]), int(yr["months"])], 30, UIKit.GOLD)
+	yn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	yh.add_child(yn)
+	yh.add_child(UIKit.label("ON TRACK FOR: %s" % sofar["grade"] if int(yr["months"]) > 0 else "NOTHING GRADED YET", 28, YearBook.COLORS[sofar["grade"]].lightened(0.35) if int(yr["months"]) > 0 else DIM))
+	if int(yr["months"]) > 0:
+		yv.add_child(_text("  ·  ".join((sofar["subjects"] as Array).map(func(q: Dictionary) -> String: return "%s: %s" % [q["name"], q["grade"]])), 20, Color(1, 1, 1), 1380))
+	yv.add_child(_text("Each day you finish is a month. After December the mayor grades you. An A gets you a statue. An F gets you jail.", 19, DIM, 1380))
 	if not Rpg.nemeses.is_empty() or not Rpg.jail.is_empty():
 		list.add_child(UIKit.label("ARCH-NEMESES", 28, UIKit.GOLD))
 	for nd in Rpg.nemeses:

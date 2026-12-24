@@ -237,7 +237,10 @@ func _process(delta: float) -> void:
 		_event_title.text = "%s  %d:%02d" % ["GET OUT!" if st.collapsing else "BOMBS", secs / 60, secs % 60] if st.clock > 0.0 else str(st.theme["name"])
 		_event_bar.value = st.left_fraction()
 		_event_bar.add_theme_stylebox_override("fill", _fill_style(UIKit.RED.lerp(Color(0.35, 0.85, 0.45), st.left_fraction())))
-		_event_sub.text = ("Deposit left: %s of %s" % [Game.money(st.deposit - st.spent), Game.money(st.deposit)]) if st.spent <= st.deposit else "Over by %s!" % Game.money(st.spent - st.deposit)
+		if st.kind == "jail":
+			_event_sub.text = "Chores left: %d" % st.goals_left() if not st.done else "You're free to go."
+		else:
+			_event_sub.text = ("Deposit left: %s of %s" % [Game.money(st.deposit - st.spent), Game.money(st.deposit)]) if st.spent <= st.deposit else "Over by %s!" % Game.money(st.spent - st.deposit)
 	elif main and main.director.stage == "patrol":
 		# On patrol the bar shows the district's threat level.
 		var th: float = main.director.threat
@@ -485,6 +488,13 @@ func _on_site_opened(st: JobSite) -> void:
 	# The city can wait a few minutes: no new trouble outside while you're in here.
 	main.director.set_process(false)
 	_boss = null
+	if st.kind == "jail":
+		_pop("YOU'RE IN JAIL!")
+		show_caption("Do your chores and you're out. Break something and it's one more chore. Or hold E at the front door and leave the expensive way.", 10.0)
+		st.finished.connect(func(_r: Dictionary) -> void:
+			_pop("YOU'RE FREE!")
+			show_caption("Time served. The back door's open. Try to have a better year.", 8.0))
+		return
 	_pop({"boss": "WATCH THE FURNITURE!", "hostages": "SAVE THE HOSTAGES!", "bombs": "FIND THE BOMBS!", "escape": "GRAB IT AND GO!"}[st.kind])
 	show_caption("You left a %s deposit at the door. What you break comes out of it. %s." % [Game.money(st.deposit), st.orders()], 8.0)
 	st.finished.connect(func(r: Dictionary) -> void:
@@ -1028,7 +1038,7 @@ func _update_jobs() -> void:
 	var st: JobSite = main.life.site
 	if st:
 		var way := st.waypoint()
-		_repair_label.text = "INDOOR JOB\n%s%s" % [st.orders(), "\n" + _direction(way) if way != Vector3.ZERO else ""]
+		_repair_label.text = "%s\n%s%s" % ["SERVING TIME" if st.kind == "jail" else "INDOOR JOB", st.orders(), "\n" + _direction(way) if way != Vector3.ZERO else ""]
 		return
 	var d: ThreatDirector = main.director
 	var ev := d.event_position()

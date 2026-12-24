@@ -90,7 +90,7 @@ func _ready() -> void:
 
 
 func load_career() -> void:
-	career = {"day": 0, "titans": [], "clippings": [], "best_wreck": 0, "keys": false, "good": 0, "neutral": 0, "bad": 0}
+	career = {"day": 0, "titans": [], "clippings": [], "best_wreck": 0, "keys": false, "good": 0, "neutral": 0, "bad": 0, "year": YearBook.blank(1)}
 	if FileAccess.file_exists(career_file):
 		var f := FileAccess.open(career_file, FileAccess.READ)
 		var d: Variant = JSON.parse_string(f.get_as_text())
@@ -124,7 +124,19 @@ func end_day(district: String, jobs_done: int) -> Dictionary:
 		career["keys"] = true
 		r["keys"] = true
 	career[r["tone"]] = int(career.get(r["tone"], 0)) + 1
+	# The calendar turns: a day is a month, and the mayor is keeping notes.
+	YearBook.add_day(stats, trust, owed)
+	stats["filed"] = true
+	career["probation"] = maxi(0, int(career.get("probation", 0)) - 1)
+	var months := int(YearBook.year()["months"])
+	r["month"] = YearBook.month_name(months)
+	r["year"] = int(YearBook.year()["num"])
 	r["debt_added"] = settle_up()
+	if months == YearBook.LENGTH / 2:
+		r["memo"] = YearBook.midyear()
+	elif months >= YearBook.LENGTH:
+		r["report"] = true
+		YearBook.finish()
 	r["debt"] = Rpg.debt
 	(r["lines"] as Array).append(["City Debt", money(Rpg.debt)])
 	save_career()
@@ -258,6 +270,10 @@ func settle_up() -> int:
 
 
 func reset_stats() -> void:
+	# A patrol you quit in the middle still goes in the mayor's notebook.
+	if day_ends and not stats.is_empty() and not stats.has("filed") and (owed > 0 or int(stats.get("residents_hurt", 0)) > 0 or int(stats.get("kos", 0)) > 0):
+		YearBook.add_day(stats, trust, owed, false)
+		save_career()
 	# Each patrol is a fresh page: the city's trust and your tab start clean.
 	settle_up()
 	trust = 100.0
@@ -274,6 +290,8 @@ func cause_damage(amount: int, trust_loss: float, pos: Vector3, what := "", on: 
 	if Rpg.insured_t > 0.0 and not what.begins_with("resident"):
 		covered.emit(amount, what, pos)
 		return
+	if int(career.get("probation", 0)) > 0 and not what in ["invoice", "framed"]:
+		amount = int(amount * 1.25)
 	stats["collateral"] = stats.get("collateral", 0) + amount
 	if not what in ["invoice", "framed"]:
 		Rpg.tally("broke", amount)

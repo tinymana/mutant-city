@@ -55,6 +55,21 @@ const THEMES := {
 			["SAMPLES. DO NOT LICK", 25000, Vector3(2.2, 2.4, 0.9), Color(0.9, 0.7, 1.0), "shelf", 18.0]]},
 }
 
+## Where a failing report card gets you. Everyone in here was put here by you.
+const JAIL := {"gang": "red_hand", "loot": "", "name": "MUTANT CITY JAIL", "floor": Color(0.5, 0.5, 0.54), "wall": Color(0.42, 0.45, 0.5), "trim": Color(1.0, 0.55, 0.15), "light": Color(0.88, 0.95, 1.0),
+	"boss": "", "items": [
+		["THE GOOD BUNK", 1, Vector3(2.2, 2.1, 0.9), Color(0.5, 0.6, 0.75), "shelf", 24.0],
+		["THE ONE TV", 1, Vector3(1.6, 1.9, 0.9), Color(0.55, 0.65, 1.0), "screen", 22.0],
+		["WARDEN'S BONSAI", 1, Vector3(0.9, 1.9, 0.9), Color(0.3, 0.62, 0.35), "vase", 14.0],
+		["VENDING MACHINE (EMPTY)", 1, Vector3(1.3, 2.2, 0.9), Color(0.9, 0.35, 0.3), "box", 30.0]]}
+## [what it says over it, what you do, the sound you make, how it looks]
+const CHORES := [
+	["MOP", "MOP THE FLOOR", "SQUEAK SQUEAK", "bucket"], ["POTATOES", "PEEL 400 POTATOES", "ONLY 396 TO GO", "bucket"],
+	["LAUNDRY", "FOLD VILLAIN CAPES", "SO MANY CAPES", "table"], ["LICENSE PLATES", "STAMP LICENSE PLATES", "KA-CHUNK", "table"],
+	["THE BIG POT", "SCRUB THE BIG POT", "SCRUB SCRUB", "bucket"], ["APOLOGY LETTER", "WRITE \"SORRY ABOUT THE BUS\"", "SORRY ABOUT THE BUS", "table"],
+	["WARDEN'S CAT", "BRUSH THE WARDEN'S CAT", "HSSSS!", "table"], ["GROUP THERAPY", "SHARE YOUR FEELINGS", "I BREAK WALLS WHEN I'M SAD", "table"],
+]
+
 ## What you're there to do. The title and orders in Rpg come from the same keys.
 const KINDS := ["boss", "hostages", "bombs", "escape"]
 const REACH := 2.8
@@ -97,21 +112,21 @@ func open(h: Hero, d: District, m: Dictionary) -> void:
 	district = d
 	mission = m
 	_rng.seed = hash(str(m.get("id", "site")))
-	theme = THEMES.get(m.get("theme", ""), THEMES["museum"])
-	rooms = 3 if Game.level < 6 else 4
+	theme = JAIL if m.get("kind", "") == "jail" else THEMES.get(m.get("theme", ""), THEMES["museum"])
+	rooms = 3 if Game.level < 6 or m.get("kind", "") == "jail" else 4
 	deposit = int(m.get("deposit", 250000))
 	kind = m.get("kind", "boss")
 	gang = theme["gang"]
 	global_position = AT
 	_back = hero.global_position
+	exit_pos = AT + Vector3(-ROOM.x * 0.5 + 1.0, 0.0, 0.0)
 	_plan()
 	for i in rooms:
 		_room(i)
 	_goals()
 	_hurt_hp = hero.hp
 	entry = AT + Vector3(-ROOM.x * 0.5 + 7.8, 0.2, 0.0)
-	exit_pos = AT + Vector3(-ROOM.x * 0.5 + 1.0, 0.0, 0.0)
-	_door_frame(Vector3(-ROOM.x * 0.5 + 0.42, 0, 0), Color(0.45, 1.0, 0.6), "WAY OUT")
+	_door_frame(Vector3(-ROOM.x * 0.5 + 0.42, 0, 0), Color(0.45, 1.0, 0.6), "WAY OUT" if kind != "jail" else "LOCKED (MOSTLY)")
 	_go(entry, -PI * 0.5)
 
 
@@ -262,7 +277,79 @@ func _stuff(i: int) -> void:
 		items.append(b)
 
 
+## The other guests. Most of them mind their own business. Somebody in each room doesn't.
+func _inmates(i: int) -> void:
+	var known: Array = Rpg.jail.duplicate()
+	for k in 4:
+		var e := Enemy.new()
+		e.gang = Gangs.LIST.keys()[_rng.randi_range(0, Gangs.LIST.size() - 1)]
+		e.setup("brute" if k == 3 and i == rooms - 1 else "thug", hero, district)
+		e.loiter = true
+		e.local_only = true
+		e.aggro = false
+		# Only one holds a grudge, and only if you get close.
+		e.notice = 6.0 if k == 0 else 0.0
+		add_child(e)
+		var p := AT + center(i) + Vector3(-1.0 + k * 2.6, 0.3, (k % 2 - 0.5) * 6.4)
+		e.global_position = p
+		e._home = p
+		if k == 0 and i < known.size():
+			e.display_name = "%s's Cellmate" % known[i]
+		e.crew = [e]
+		enemies.append(e)
+
+
+func _chore(i: int) -> void:
+	var used := goals.map(func(g: Dictionary) -> int: return int(g.get("chore", -1)))
+	var free: Array = range(CHORES.size()).filter(func(k: int) -> bool: return not used.has(k))
+	var which: int = free[_rng.randi_range(0, free.size() - 1)] if not free.is_empty() else 0
+	var n := Node3D.new()
+	add_child(n)
+	# Somewhere in the room that isn't on top of another chore.
+	var spots := [Vector3(9.0, 0, 4.9), Vector3(9.0, 0, -4.9), Vector3(-6.0, 0, 4.6), Vector3(-6.0, 0, -4.6), Vector3(2.0, 0, 6.3), Vector3(2.0, 0, -6.3)]
+	for q in spots:
+		n.position = center(i) + q
+		var at := n.global_position
+		if goals.all(func(g: Dictionary) -> bool: return (g["pos"] as Vector3).distance_to(at) > 4.0):
+			break
+	var wood := Color(0.55, 0.4, 0.28)
+	if CHORES[which][3] == "bucket":
+		Comic.merged(n, [{"size": Vector3(0.8, 0.7, 0.8), "pos": Vector3(0, 0.35, 0), "color": Color(0.35, 0.6, 0.85)}, {"size": Vector3(0.66, 0.04, 0.66), "pos": Vector3(0, 0.71, 0), "color": Color(0.7, 0.9, 1.0)},
+			{"size": Vector3(0.09, 1.7, 0.09), "pos": Vector3(0.3, 1.0, 0.1), "color": wood, "rot": Vector3(0.1, 0, -0.18)}], false)
+	else:
+		Comic.merged(n, [{"size": Vector3(1.9, 0.12, 1.0), "pos": Vector3(0, 0.95, 0), "color": wood}, {"size": Vector3(0.14, 0.9, 0.8), "pos": Vector3(-0.8, 0.45, 0), "color": wood.darkened(0.3)},
+			{"size": Vector3(0.14, 0.9, 0.8), "pos": Vector3(0.8, 0.45, 0), "color": wood.darkened(0.3)}, {"size": Vector3(0.6, 0.3, 0.5), "pos": Vector3(-0.35, 1.15, 0), "color": Color(1.0, 0.6, 0.2)},
+			{"size": Vector3(0.5, 0.18, 0.4), "pos": Vector3(0.4, 1.1, 0), "color": Color(0.95, 0.93, 0.85)}], false)
+	_add_goal("chore", n, 3.2, "CHORE: " + str(CHORES[which][0]), Color(1.0, 0.75, 0.35), 2.4)
+	goals[-1]["chore"] = which
+	goals[-1]["room"] = i
+
+
+## Goals that have to be done. (Breaking out is more of a suggestion.)
+func _must() -> Array:
+	return goals.filter(func(g: Dictionary) -> bool: return g["type"] != "breakout")
+
+
+## Through the front wall, then. You'll be paying for that wall.
+func _break_out() -> void:
+	done = true
+	Game.career["sentence"] = 0
+	Game.save_career()
+	Sound.play("collapse")
+	Comic.burst(get_tree(), exit_pos + Vector3.UP * 2.0, theme["wall"], 60, 12.0, 0.7, 1.0)
+	leave()
+	hero.shake(1.0)
+	Comic.sfx(get_tree(), hero.global_position + Vector3.UP * 3.0, "KRAAASH!", Color(1.0, 0.6, 0.3), 190)
+	var y := YearBook.year()
+	y["damage"] = int(y["damage"]) + 2000000
+	Game.cause_damage(500000, 40.0, hero.global_position, "jail wall")
+	Game.headline.emit("GAZETTE: HERO ESCAPES JAIL THROUGH JAIL")
+
+
 func _crew(i: int) -> void:
+	if kind == "jail":
+		_inmates(i)
+		return
 	var last := i == rooms - 1
 	var kinds: Array = []
 	if last:
@@ -311,6 +398,13 @@ func _goals() -> void:
 			clock_full = clock
 		"escape":
 			_loot()
+		"jail":
+			for k in int(mission.get("chores", 5)):
+				_chore(k % rooms)
+			var n := Node3D.new()
+			add_child(n)
+			n.global_position = exit_pos
+			_add_goal("breakout", n, 4.0, "", Color(1.0, 0.5, 0.4), 3.4)
 
 
 func _add_goal(type: String, node: Node3D, need: float, text: String, color: Color, high: float) -> void:
@@ -391,13 +485,15 @@ func _loot() -> void:
 
 
 func goals_left() -> int:
-	return goals.filter(func(g: Dictionary) -> bool: return not g["done"]).size()
+	return _must().filter(func(g: Dictionary) -> bool: return not g["done"]).size()
 
 
 ## The closest thing still to do ({} when there's nothing).
 func next_goal() -> Dictionary:
 	var best := {}
 	for g in goals:
+		if g["type"] == "breakout" and (g["pos"] as Vector3).distance_to(hero.global_position) > REACH:
+			continue
 		if not g["done"] and (best.is_empty() or (g["pos"] as Vector3).distance_to(hero.global_position) < (best["pos"] as Vector3).distance_to(hero.global_position)):
 			best = g
 	return best
@@ -416,6 +512,8 @@ func orders() -> String:
 			return "Defuse the bombs: %d left" % goals_left()
 		"escape":
 			return "Grab %s" % String(theme["loot"]).capitalize()
+		"jail":
+			return "Do your chores: %d left" % goals_left()
 	return "Beat %s" % theme["boss"]
 
 
@@ -456,7 +554,7 @@ func _work(delta: float) -> void:
 	hero.work = "rescue" if holding else ""
 	hero.work_pos = g["pos"]
 	g["hold"] = float(g["hold"]) + delta if holding else maxf(0.0, float(g["hold"]) - delta * 2.0)
-	prompt = "HOLD E: " + str({"hostage": "UNTIE THEM", "bomb": "CUT THE RIGHT WIRE", "loot": "GRAB IT"}[g["type"]])
+	prompt = "HOLD E: " + str({"hostage": "UNTIE THEM", "bomb": "CUT THE RIGHT WIRE", "loot": "GRAB IT", "chore": CHORES[int(g.get("chore", 0))][1], "breakout": "BREAK OUT (COSTS A FORTUNE)"}[g["type"]])
 	prompt_frac = clampf(float(g["hold"]) / float(g["need"]), 0.0, 1.0)
 	if g["hold"] >= g["need"]:
 		complete(g)
@@ -475,12 +573,21 @@ func complete(g: Dictionary) -> void:
 			(g["node"] as Civilian).tied = false
 			(g["node"] as Civilian).rescue()
 			Rpg.tally("hostages", 1)
+			Game.bump("rescued")
 			Sound.at("cheer", at, -6.0)
 			Comic.sfx(get_tree(), at + Vector3.UP * 3.2, "FREE!", Color(0.55, 1.0, 0.65), 110)
 		"bomb":
 			Sound.at("fixed", at)
 			Comic.sfx(get_tree(), at + Vector3.UP * 2.6, "SNIP!", Color(0.55, 1.0, 0.65), 120)
 			Rpg.tally("bombs", 1)
+		"chore":
+			Sound.at("fixed", at)
+			Comic.sfx(get_tree(), at + Vector3.UP * 2.6, str(CHORES[int(g["chore"])][2]), Color(1.0, 0.85, 0.4), 90)
+			Game.career["sentence"] = goals_left()
+			Game.save_career()
+		"breakout":
+			_break_out()
+			return
 		"loot":
 			((g["node"] as Node3D).get_meta("item") as Node3D).visible = false
 			_start_collapse()
@@ -640,6 +747,17 @@ func _on_smashed(cost: int, item: String, mine: bool, b: Breakable) -> void:
 	if not mine:
 		Comic.sfx(get_tree(), at, "THAT ONE'S ON THEM", Color(0.7, 0.9, 1.0), 60)
 		return
+	if kind == "jail":
+		# Nobody bills you in here. They just add to the list.
+		if done:
+			return
+		Comic.sfx(get_tree(), at, "THAT'S ANOTHER CHORE", Color(1.0, 0.5, 0.35), 76)
+		if _must().size() < CHORES.size() + 2:
+			_chore(room_of(b.global_position))
+			Game.career["sentence"] = goals_left()
+			Game.save_career()
+		deposit_changed.emit(0, 0)
+		return
 	Rpg.tally("smashed", 1)
 	if Rpg.insured_t > 0.0:
 		Comic.sfx(get_tree(), at, "COVERED!", Color(0.6, 0.88, 1.0), 80)
@@ -651,6 +769,8 @@ func _on_smashed(cost: int, item: String, mine: bool, b: Breakable) -> void:
 
 
 func left_fraction() -> float:
+	if kind == "jail":
+		return 1.0 - goals_left() / maxf(1.0, _must().size())
 	return clampf(1.0 - float(spent) / maxf(1.0, deposit), 0.0, 1.0)
 
 
@@ -671,6 +791,9 @@ func _win() -> void:
 	if done:
 		return
 	done = true
+	if kind == "jail":
+		_released()
+		return
 	# The rest lose their nerve when the boss goes down.
 	for e in enemies:
 		if is_instance_valid(e) and not e.dead:
@@ -688,6 +811,18 @@ func _win() -> void:
 	mission["done"] = ""
 	Rpg.notify_site(mission)
 	finished.emit(result)
+
+
+func _released() -> void:
+	Game.career["sentence"] = 0
+	Game.save_career()
+	Rpg.tally("time_served")
+	for e in enemies:
+		if is_instance_valid(e) and not e.dead:
+			e.aggro = false
+			e.notice = 0.0
+	Sound.play("win")
+	finished.emit({"grade": "FREE", "text": "YOU'RE FREE!", "jail": true})
 
 
 ## Back out onto the street.

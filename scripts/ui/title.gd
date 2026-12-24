@@ -54,7 +54,11 @@ func _ready() -> void:
 		Game.mode = "street"
 		if Game.district_seed == 0:
 			Game.new_district()
-		get_tree().change_scene_to_file("res://scenes/city_map.tscn"))
+		if Game.career.is_empty():
+			Game.load_career()
+		# The mayor is still holding your report card out.
+		var due := Game.career.get("report") is Dictionary
+		get_tree().change_scene_to_file("res://scenes/base.tscn" if due else "res://scenes/city_map.tscn"))
 	side.add_child(_play)
 	var co := UIKit.button("PLAY WITH FRIENDS", Color(0.55, 1.0, 0.65), 32)
 	co.pressed.connect(func() -> void: add_child(CoopPanel.new()))
