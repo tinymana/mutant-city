@@ -230,6 +230,14 @@ func _process(delta: float) -> void:
 	if main and main.director.stage == "nemesis" and is_instance_valid(main.director.nemesis):
 		var nm: Nemesis = main.director.nemesis
 		_event_sub.text = "Pinned on you: %s · leaves in %ds" % [Game.money(nm.pinned_total()), int(maxf(0.0, ThreatDirector.NEMESIS_TIME - main.director._event_t))]
+	if main and main.director.event_kind == "invasion" and main.director.stage == "event":
+		var td: ThreatDirector = main.director
+		var on := td.aboard.size()
+		var held := ("%d resident%s on board" % [on, "" if on == 1 else "s"]) if on > 0 else "nobody on board"
+		if td._phase == 1:
+			_event_sub.text = "Saucers: %d · %s" % [td.saucers_left(), held]
+		else:
+			_event_sub.text = "%s · leaves in %ds" % [held.left(1).to_upper() + held.substr(1), int(maxf(0.0, ThreatDirector.TOUR_TIME - td._event_t))]
 	if main and main.life.site:
 		var st: JobSite = main.life.site
 		_on_prompt(st.prompt, st.prompt_frac)

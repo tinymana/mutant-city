@@ -232,7 +232,7 @@ func _pick_foe() -> Node3D:
 	var best_d := 26.0
 	for g in ["enemies", "titans"]:
 		for n in get_tree().get_nodes_in_group(g):
-			if n.get("dead") or (n is Enemy and not (n as Enemy).aggro):
+			if n.get("dead") or (n is Enemy and not (n as Enemy).aggro) or n is Saucer:
 				continue
 			var d := (n as Node3D).global_position.distance_to(global_position)
 			if d < best_d:

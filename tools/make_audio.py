@@ -277,7 +277,42 @@ def indoor():
             for k, m, d in ((0, c[2] + 12, 1), (1.5, c[1] + 12, .5), (2, c[0] + 12, 1.5)): s.put(o + k, lead(m, d * s.b, 2000), 0.2)
     s.done("indoor")
 
+def theremin(m, d, wob=0.012):
+    t = T(d); f = hz(m) * (1 + wob * np.sin(2 * np.pi * 6.2 * t) * np.minimum(1, t / 0.15)) * (1 - 0.06 * np.exp(-t * 16)); p = 2 * np.pi * np.cumsum(f) / SR
+    return (np.sin(p) + 0.22 * np.sin(2 * p) + 0.08 * np.sin(3 * p)) * np.minimum(1, np.minimum(t / 0.05, (d - t) / 0.08))
+
+def aliens():
+    """The psychic powers and the Zorble Vacation Club."""
+    n = lambda d: int(SR * d)
+    save("mind", verb(mix((0, E(theremin(84, 0.3, 0.05), 0.002, 11)), (0, E(sweep(1900, 500, 0.25, 9), 0.002, 14, 0.5))), 0.35, 0.3))
+    save("mind_lift", verb(mix((0, sweep(160, 900, 1.0, 1.6) * np.hanning(n(1.0))), (0, sweep(240, 1350, 1.0, 1.6) * np.hanning(n(1.0)) * 0.5), (0, np.sin(2 * np.pi * 320 * T(1.0) + 9 * np.sin(2 * np.pi * 7 * T(1.0))) * np.hanning(n(1.0)) * 0.35)), 0.7, 0.4))
+    save("mind_throw", verb(mix((0, modsweep(noise(0.45), 400, 3200) * np.hanning(n(0.45)) * 1.6), (0, E(sweep(1200, 110, 0.45, 9), 0.003, 7)), (0.02, thump(170, 45, 0.35, 10) * 0.8)), 0.5, 0.25))
+    save("saucer", verb(np.sin(2 * np.pi * np.cumsum(420 + 150 * np.sin(2 * np.pi * 5.5 * T(1.6)) - 120 * T(1.6)) / SR) * np.hanning(n(1.6)), 0.8, 0.4))
+    save("saucer_fall", verb(np.sin(2 * np.pi * np.cumsum((1300 - 640 * T(1.5)) * (1 + 0.08 * np.sin(2 * np.pi * 13 * T(1.5)))) / SR) * np.minimum(1, np.minimum(T(1.5) / 0.02, (1.5 - T(1.5)) / 0.2)), 0.6, 0.3))
+    up = np.cumsum(260 + 120 * T(2.6) + 60 * np.sign(np.sin(2 * np.pi * 9 * T(2.6)))) / SR
+    save("beam", verb(lp(np.sin(2 * np.pi * up) + 0.4 * np.sin(4 * np.pi * up), 2600) * np.minimum(1, np.minimum(T(2.6) / 0.15, (2.6 - T(2.6)) / 0.5)), 0.7, 0.35))
+    save("pew", verb(mix((0, E(sweep(2400, 260, 0.28, 12), 0.001, 11)), (0, E(sq(1, 0.28) * sweep(1200, 130, 0.28, 12), 0.001, 13, 0.35))), 0.3, 0.2))
+    save("evict", verb(drive(mix((0, E(sweep(900, 60, 0.9, 5), 0.002, 4)), (0, E(bp(noise(0.9), 200, 3800), 0.002, 5, 0.9)), (0.04, thump(110, 30, 0.8, 5) * 1.4)), 2.4), 0.8, 0.3))
+
+def invasion():
+    s = Song(138, 16, 0.12)
+    ch = [(40, (52, 55, 59)), (40, (52, 55, 59)), (45, (52, 57, 60)), (41, (53, 57, 60)), (40, (52, 55, 59)), (43, (55, 59, 62)), (46, (53, 58, 62)), (47, (54, 59, 63))]
+    mel = {2: [(0, 76, 3.5)], 3: [(0, 77, 2), (2, 72, 1.8)], 4: [(0, 71, 1.5), (1.5, 76, 2.3)], 5: [(0, 79, 2), (2, 78, 1.8)], 6: [(0, 82, 2.5), (2.5, 81, 1.4)], 7: [(0, 83, 3.8)],
+           10: [(0, 84, 1.5), (1.5, 83, 1), (2.5, 81, 1.3)], 11: [(0, 77, 2), (2, 81, 1.8)], 12: [(0, 79, 1), (1, 76, 2.8)], 13: [(0, 74, 1), (1, 79, 2.8)], 14: [(0, 82, 1.8), (2, 77, 1.8)], 15: [(0, 78, 2), (2, 83, 1.9)]}
+    for b in range(16):
+        r, c = ch[b % 8]; o = b * 4
+        for k in (0, 2, 2.5): s.put(o + k, kick(), 0.9)
+        for k in (1, 3): s.put(o + k, snare(), 0.65)
+        if b % 4 == 3: s.put(o + 3.5, snare(), 0.45)
+        for k in range(8): s.put(o + k / 2, hat(k % 4 == 3), 0.26, 0.3)
+        for k, up in ((0, 0), (.5, 0), (1, 7), (1.5, 12), (2, 0), (2.5, 0), (3, 10), (3.5, 7)): s.put(o + k, bass(r - 12 + up, 0.36 * s.b * 1.2, 2.2), 0.6)
+        for k in (0.5, 1.5, 2.5, 3.5): s.put(o + k, stab([m + 12 for m in c], 0.16, 2600, 16), 0.3, -0.35)
+        if b % 2 == 1:
+            for k in range(8): s.put(o + 2 + k / 4, pluck(c[k % 3] + 24 + (12 if k > 3 else 0), 0.14), 0.12, 0.6 - k * 0.15)
+        for k, m, d in mel.get(b, []): s.put(o + k, verb(theremin(m, d * s.b), 0.9, 0.45), 0.24, 0.1)
+    s.done("invasion")
+
 if __name__ == "__main__":
-    what = sys.argv[1:] or ["sfx", "patrol", "fight", "sneaky", "titan", "indoor"]
+    what = sys.argv[1:] or ["sfx", "patrol", "fight", "sneaky", "titan", "indoor", "aliens", "invasion"]
     for w in what:
         globals()[w](); print("made", w)

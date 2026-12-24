@@ -284,6 +284,13 @@ func hips_position() -> Vector3:
 	return global_position + Vector3.UP
 
 
+## Carries a limp body along: the middle follows, the arms and legs flop after it.
+func steer(vel: Vector3, k: float) -> void:
+	for pb in _rag:
+		var core: bool = pb.bone_name in ["Hips", "Spine", "Chest", "UpperChest"]
+		pb.linear_velocity = pb.linear_velocity.lerp(vel, clampf(k if core else k * 0.45, 0.0, 1.0))
+
+
 ## True once the tumbling body has come (nearly) to rest.
 func ragdoll_settled() -> bool:
 	for pb in _rag:

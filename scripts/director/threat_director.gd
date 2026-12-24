@@ -19,12 +19,15 @@ const EVENTS := {
 	"raid": ["RED HAND RAID", "The gang is hitting a block", 30.0, 15.0, {"thug": 5, "gunner": 2}],
 	"boss": ["BIG MO", "The Red Hand boss is in town", 9.0, 40.0, {"thug": 3}],
 	"nemesis": ["ARCH-NEMESIS", "It's personal", 16.0, 0.0, {"thug": 2}],
+	"invasion": ["ALIEN INVASION", "The Zorble Vacation Club is picking up guests", 6.0, 30.0, {"thug": 3, "gunner": 2}],
 	"titan": ["TITAN ATTACK", "Something huge is rising", 4.0, 55.0, {}],
 }
 ## How long a mugging waits for a hero before the muggers get away.
 const MUGGING_TIME := 60.0
 ## How long a nemesis sticks around before leaving you with the bill.
 const NEMESIS_TIME := 150.0
+## How long the mothership stays once it comes down.
+const TOUR_TIME := 130.0
 
 var hero: Hero
 var district: District
@@ -37,6 +40,12 @@ var titan: Titan
 var nemesis: Nemesis
 ## The villain group behind the current event.
 var gang := "red_hand"
+## The invasion: the big ship, who's already on it, and how far along things are.
+var mothership: Saucer
+var aboard: Array = []
+var _phase := 0
+var _crowd_t := 0.0
+var _told := false
 ## Other events since the last nemesis visit (they never come twice in a row).
 var _since_nemesis := 2
 ## Whose nemesis is next: {data, owner}.
@@ -103,7 +112,9 @@ func _process(delta: float) -> void:
 		"event":
 			_event_t += delta
 			_trickle(delta)
-			if event_kind == "mugging" and _event_t > MUGGING_TIME and _done == 0:
+			if event_kind == "invasion":
+				_invasion(delta)
+			elif event_kind == "mugging" and _event_t > MUGGING_TIME and _done == 0:
 				_end_event(false)
 			elif _queue.is_empty() and _alive.is_empty():
 				_end_event(true)
@@ -153,6 +164,8 @@ func begin_event(kind: String) -> void:
 		return
 	var e: Array = EVENTS[kind].duplicate()
 	gang = Gangs.pick(district.style_id) if district.style_id != "" else "red_hand"
+	if kind == "invasion":
+		gang = "visitors"
 	var g := Gangs.get_gang(gang)
 	if kind == "raid":
 		e[0] = g["raid"]
@@ -187,6 +200,8 @@ func begin_event(kind: String) -> void:
 		_victim.set_hurt()
 		district.civilians.append(_victim)
 		caption.emit("Radio: a mugging in progress! Follow the red beam!")
+	elif kind == "invasion":
+		_ships_arrive()
 	elif kind == "raid":
 		caption.emit("Radio: %s hitting a block! %s" % [g["name"], g["trick"]])
 	elif kind == "boss":
@@ -235,6 +250,9 @@ func _on_enemy_died(e: Enemy) -> void:
 	if e == boss:
 		_boss_down()
 		return
+	if stage == "event" and event_kind == "invasion":
+		_ship_down(e)
+		return
 	if stage == "event" or stage == "boss":
 		_done += 1
 		progress_changed.emit(_done, _total)
@@ -245,17 +263,20 @@ func _end_event(won: bool) -> void:
 	stage = "cleanup"
 	_stage_t = 4.0
 	_remove_beacon()
+	var kept := _tour_over(won) if event_kind == "invasion" else 0
 	if won:
-		var xp := {"mugging": 20, "raid": 60}.get(event_kind, 40) as int
+		var xp := {"mugging": 20, "raid": 60, "invasion": 180}.get(event_kind, 40) as int
 		var bonus := Game.add_xp(xp)
 		threat = maxf(0.0, threat - (10.0 if event_kind == "mugging" else 25.0))
 		caption.emit("%s handled! +%d XP" % [String(e[0]).capitalize().replace("!", ""), bonus])
-		stage_changed.emit("cleanup", "CLEARED!", "Back to patrol")
+		if event_kind == "invasion":
+			caption.emit("The mothership is gone! +%d XP. %s" % [bonus, "Everybody it took is back, with a tote bag." if kept > 0 else "Nobody sat through the presentation."])
+		stage_changed.emit("cleanup", "CLEARED!" if event_kind != "invasion" else "TOUR CANCELLED!", "Back to patrol")
 		if is_instance_valid(_victim) and not _victim.saved:
 			_victim.rescue()
 	else:
 		threat = minf(100.0, threat + 12.0)
-		caption.emit("Too slow… they got away.")
+		caption.emit("Too slow… they got away." if event_kind != "invasion" else ("The mothership left with %d resident%s. They'll be back. With brochures." % [kept, "" if kept == 1 else "s"] if kept > 0 else "The mothership left. Nobody was on it, but it took some photos."))
 		stage_changed.emit("cleanup", "THEY GOT AWAY", "The city noticed")
 		for en in _alive.duplicate():
 			if is_instance_valid(en):
@@ -723,6 +744,162 @@ func _pick_hot_spot(min_d: float, max_d: float) -> Vector3:
 		options.sort_custom(func(a: Vector3, b: Vector3) -> bool: return a.distance_to(w) < b.distance_to(w))
 		return options[0]
 	return options[randi_range(0, options.size() - 1)]
+
+
+# --- The invasion -------------------------------------------------------------------------
+
+## True on a friend's machine too, where the host runs the show.
+func is_invasion() -> bool:
+	if event_kind == "invasion" and stage == "event":
+		return true
+	return stage == "event" and is_instance_valid(mothership)
+
+
+func _ships_arrive() -> void:
+	_phase = 1
+	_told = false
+	aboard.clear()
+	var n := 3 + clampi(Net.players.size() - 1, 0, 2)
+	mothership = _launch("mothership", _hot_spot + Vector3(30, 170, 30))
+	mothership.mode = "parked"
+	mothership.post = Vector3(_hot_spot.x, maxf(72.0, _roof_near(_hot_spot, 26.0) + 26.0), _hot_spot.z)
+	for i in n:
+		var a := TAU * i / n
+		var s := _launch("saucer", mothership.post + Vector3(cos(a), 0, sin(a)) * 16.0 + Vector3.UP * (6.0 + i * 5.0))
+		var at := district.random_street_point() if i > 0 else _hot_spot
+		for k in 8:
+			if at.distance_to(_hot_spot) < 60.0:
+				break
+			at = district.random_street_point()
+		s.post = Vector3(at.x, Saucer.CRUISE, at.z)
+		s.home = mothership
+		s._clock = -3.0 * i
+		s.delivered.connect(_boarded)
+	_total = n + 1
+	caption.emit("Radio: lights over %s. They're offering residents a free 90-minute presentation. DON'T LET THEM BOARD!" % district.district_name)
+	get_tree().create_timer(8.0).timeout.connect(func() -> void:
+		if stage == "event" and event_kind == "invasion" and _phase == 1:
+			caption.emit("Hit a saucer while it's beaming and it drops them. The beam lifts heroes, too!"))
+
+
+func _launch(kind: String, at: Vector3) -> Saucer:
+	var s := Saucer.new()
+	s.gang = "visitors"
+	s.setup(kind, hero, district, 1.0 + (0.5 * maxi(0, Net.players.size() - 1) if kind == "mothership" else 0.0))
+	s.position = at
+	get_parent().add_child(s)
+	s.global_position = at
+	s.died.connect(_on_enemy_died)
+	_alive.append(s)
+	return s
+
+
+## The tallest thing around a spot, so a very large ship doesn't park inside it.
+func _roof_near(at: Vector3, reach: float) -> float:
+	var top := 0.0
+	for b in district.buildings:
+		if is_instance_valid(b) and Vector2(b.global_position.x - at.x, b.global_position.z - at.z).length() < reach:
+			top = maxf(top, b.floor_h * b.intact_floors())
+	return top
+
+
+func saucers_left() -> int:
+	var n := 0
+	for s in _alive:
+		if is_instance_valid(s) and s is Saucer and s != mothership and not s.dead:
+			n += 1
+	return n
+
+
+func _boarded(s: Saucer) -> void:
+	_alive.erase(s)
+	aboard.append_array(s.cargo)
+	var n := s.cargo.size()
+	s.cargo = []
+	if stage != "event":
+		return
+	_done += 1
+	progress_changed.emit(_done, _total)
+	if n > 0:
+		caption.emit("A saucer made it back with %d resident%s. Beat the mothership to get them back!" % [n, "" if n == 1 else "s"])
+
+
+func _ship_down(e: Enemy) -> void:
+	if e == mothership:
+		_done = _total
+		progress_changed.emit(_done, _total)
+		_end_event(true)
+	elif e is Saucer:
+		_done += 1
+		progress_changed.emit(_done, _total)
+		if not _told:
+			_told = true
+			caption.emit("Saucer down! Mind where they land: the crash goes on YOUR bill. The harbor is free.")
+
+
+func _invasion(delta: float) -> void:
+	if _phase == 1:
+		if saucers_left() == 0 and is_instance_valid(mothership):
+			_phase = 2
+			_event_t = 0.0
+			_crowd_t = 24.0
+			# Low enough to reach, high enough to clear the rooftops around it.
+			mothership.engage(Vector3(_hot_spot.x, maxf(24.0, _roof_near(_hot_spot, 17.0) + 8.0), _hot_spot.z))
+			for k in ["brute", "gunner", "thug", "thug"]:
+				_queue.append(k)
+			stage_changed.emit("event", "THE MOTHERSHIP", "It wants the whole block")
+			boss_spawned.emit(mothership)
+			caption.emit("The mothership is coming down itself! Ride its beam up, or knock it out from here!")
+	elif _phase == 2:
+		_crowd_t -= delta
+		if _crowd_t <= 0.0:
+			_crowd_t = 24.0
+			if _queue.is_empty() and _alive.size() < 5:
+				_queue.append_array(["thug", "thug", "gunner"])
+		if _event_t > TOUR_TIME:
+			_end_event(false)
+
+
+## Everyone off the bus (or everyone away with it). Returns how many had been taken.
+func _tour_over(won: bool) -> int:
+	_phase = 0
+	_queue.clear()
+	var ships: Array = []
+	for s in _alive.duplicate():
+		if is_instance_valid(s) and s is Saucer and not s.dead:
+			ships.append(s)
+			_alive.erase(s)
+			if not won:
+				aboard.append_array(s.cargo)
+				s.cargo = []
+				if s._guest != null and s.mode == "beam":
+					s.spill()
+	for s in ships:
+		s.depart()
+	var n := 0
+	for i in aboard.size():
+		var c: Variant = aboard[i]
+		if not is_instance_valid(c) or not c.is_inside_tree():
+			continue
+		n += 1
+		if won:
+			var a := TAU * i / aboard.size()
+			c.global_position = _hot_spot + Vector3(cos(a) * 4.0, 3.5, sin(a) * 4.0)
+			c.visible = true
+			c.drop(Vector3(cos(a), 1.0, sin(a)))
+			if c._help:
+				c._help.text = ["I GOT A TOTE BAG!", "I ALMOST SIGNED!", "THE SNACKS WERE GOOD!", "THEY WANTED MY EMAIL!"].pick_random()
+			Game.bump("rescued")
+		else:
+			c.eaten()
+	aboard.clear()
+	if won:
+		Game.bump("invasions_beaten")
+		_clear_helpers()
+	elif n > 0:
+		Game.bump("abducted", n)
+		Game.let_down(4.0 * n)
+	return n
 
 
 func alive_count() -> int:

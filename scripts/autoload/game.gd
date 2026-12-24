@@ -13,6 +13,7 @@ const POWER_SETS := {
 	"hydro": {"name": "Ice/Water", "suit": Color(0.1, 0.62, 0.78), "trim": Color(0.92, 0.97, 1.0), "glow": Color(0.55, 0.92, 1.0)},
 	"storm": {"name": "Lightning", "suit": Color(0.24, 0.22, 0.44), "trim": Color(1.0, 0.9, 0.25), "glow": Color(0.75, 0.78, 1.0)},
 	"sonic": {"name": "Sound", "suit": Color(0.85, 0.2, 0.5), "trim": Color(0.16, 0.14, 0.2), "glow": Color(1.0, 0.55, 0.8)},
+	"psychic": {"name": "Mind", "suit": Color(0.05, 0.4, 0.36), "trim": Color(0.96, 0.9, 0.62), "glow": Color(0.72, 1.0, 0.3)},
 }
 
 const MOVEMENTS := {
@@ -309,6 +310,12 @@ func cause_damage(amount: int, trust_loss: float, pos: Vector3, what := "", on: 
 
 
 ## Residents a hero hurt (their own count, apart from property damage).
+## The city is disappointed. Nothing to pay for, nothing to fix.
+func let_down(loss: float) -> void:
+	trust = clampf(trust - loss, 0.0, 100.0)
+	trust_changed.emit(trust)
+
+
 func hurt_residents(n: int) -> void:
 	stats["residents_hurt"] = int(stats.get("residents_hurt", 0)) + n
 

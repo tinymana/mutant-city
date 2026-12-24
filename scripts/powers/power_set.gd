@@ -29,6 +29,8 @@ static func create(id: String, owner_hero: Hero) -> PowerSet:
 			p = StormPowers.new()
 		"sonic":
 			p = SonicPowers.new()
+		"psychic":
+			p = PsychicPowers.new()
 		_:
 			p = HydroPowers.new()
 	p.hero = owner_hero
@@ -125,7 +127,7 @@ func use(i: int) -> bool:
 func sound(i: int) -> String:
 	if i >= 3:
 		return str(PoolPowers.LIST[slots[i]["id"]]["sound"]) if slots[i].get("id", "") != "" else ""
-	return {"fire": ["fire_shot", "fire_cone", "boom1"], "kinetic": ["kinetic", "leap", "land_big"], "gravity": ["gravity", "gravity", "sonicboom"], "hydro": ["ice_shot", "water", "ice_break"], "storm": ["zap", "thunder", "thunder"], "sonic": ["sonic", "sonic", "gravity"]}.get(set_id, ["swing", "swing", "swing"])[mini(i, 2)]
+	return {"fire": ["fire_shot", "fire_cone", "boom1"], "kinetic": ["kinetic", "leap", "land_big"], "gravity": ["gravity", "gravity", "sonicboom"], "hydro": ["ice_shot", "water", "ice_break"], "storm": ["zap", "thunder", "thunder"], "sonic": ["sonic", "sonic", "gravity"], "psychic": ["mind", "mind_lift", "mind_lift"]}.get(set_id, ["swing", "swing", "swing"])[mini(i, 2)]
 
 
 func _basic() -> void:
@@ -181,7 +183,8 @@ func enemy_ahead(max_dist: float, max_deg := 50.0) -> Node3D:
 	var fwd := hero.forward_flat()
 	for e in hero.get_tree().get_nodes_in_group("enemies"):
 		var n := e as Node3D
-		if n == null or not n.is_inside_tree() or n.get("dead"):
+		# (Not somebody ten meters overhead, either.)
+		if n == null or not n.is_inside_tree() or n.get("dead") or absf(n.global_position.y - hero.global_position.y) > 6.0:
 			continue
 		var to := n.global_position - hero.global_position
 		to.y = 0.0

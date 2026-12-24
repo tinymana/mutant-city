@@ -262,7 +262,7 @@ func _choose() -> String:
 		"titan":
 			return "titan"
 		"event", "boss":
-			return "fight"
+			return "invasion" if d.is_invasion() else "fight"
 	if d.event_kind == "titan" and d.stage != "patrol" and d.stage != "cleanup":
 		return "titan"
 	return "patrol"

@@ -94,7 +94,7 @@ func _physics_process(delta: float) -> void:
 		return
 	_flight += delta
 	var hero := get_tree().get_first_node_in_group("heroes") as Node3D
-	if (hero and hero.global_position.distance_to(global_position) < 2.8) or _flight > 4.0:
+	if (hero and hero != _thrower and hero.global_position.distance_to(global_position) < 2.8) or _flight > 4.0:
 		_explode()
 
 
@@ -117,6 +117,14 @@ func _explode() -> void:
 		if not is_wreck:
 			_wreck()
 		Net.applying = false
+		return
+	if is_instance_valid(_thrower) and _thrower is Hero:
+		# A hero threw this one. Somebody was still paying it off.
+		if not is_wreck:
+			Game.cause_damage(wreck_cost, wreck_trust, p, wreck_what, self)
+		Combat.hit_sphere(_thrower, p, 6.0, {"damage": 48.0, "source": _thrower, "building": 1.4, "push": 16.0, "pop": 7.0, "slot": 1}, Combat.HERO_TARGETS)
+		if not is_wreck:
+			_wreck()
 		return
 	Combat.hit_sphere(_thrower if is_instance_valid(_thrower) else self, p, 7.5, {"damage": 38.0, "source": _thrower, "building": 3.0, "push": 18.0, "pop": 7.0}, Combat.ENEMY_TARGETS)
 	if not is_wreck:

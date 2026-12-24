@@ -582,7 +582,7 @@ static func perk_text(slot: int) -> String:
 ## An enemy went down. slot is the power that finished it (-1 = a teammate or the city).
 func enemy_down(kind: String, enemy_level: int, slot: int) -> void:
 	var clean := _since_broke > 4.0
-	var worth: float = {"thug": 1.0, "gunner": 1.2, "brute": 4.0, "boss": 20.0, "nemesis": 14.0}.get(kind, 1.0)
+	var worth: float = {"thug": 1.0, "gunner": 1.2, "brute": 4.0, "boss": 20.0, "nemesis": 14.0, "saucer": 5.0, "mothership": 18.0}.get(kind, 1.0)
 	if slot >= 0:
 		train_power(Game.build["primary"], slot, worth * (1.5 if clean else 1.0))
 	add_clout(int(round((2.0 + enemy_level * 0.8) * worth * (1.0 + stat("clout") / 100.0))))

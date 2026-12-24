@@ -12,7 +12,7 @@ const PORT := 24642
 const BEACON_PORT := 24643
 const MAX_PLAYERS := 8
 ## Players must run the same version.
-const VERSION := 5
+const VERSION := 6
 
 var active := false
 var hosting := false
@@ -566,7 +566,7 @@ func _foe_new(id: int, kind: String, level: int, look: int, pos: Vector3, nm: St
 		(e as Nemesis).prepare(nd, main.hero, main.district, bool(extra.get("decoy", false)))
 		e.level = level
 	else:
-		e = Enemy.new()
+		e = Saucer.new() if kind in ["saucer", "mothership"] else Enemy.new()
 		e.gang = gang
 		e.setup(kind, main.hero, main.district, 1.0, level)
 	e.puppet = true
@@ -582,6 +582,8 @@ func _foe_new(id: int, kind: String, level: int, look: int, pos: Vector3, nm: St
 	enemies[id] = e
 	if kind == "boss":
 		main.director.boss_spawned.emit(e)
+	elif kind == "mothership":
+		main.director.mothership = e
 	elif kind == "nemesis" and not (e as Nemesis).decoy:
 		main.director.nemesis = e
 		main.director._event_t = 0.0
@@ -605,7 +607,7 @@ func _send_foes() -> void:
 		var en := e as Enemy
 		if en.dead:
 			continue
-		var f := (1 if en.tumbling else 0) | (2 if en._freeze_t > 0.0 else 0) | (4 if en._stun_t > 0.0 else 0) | (8 if en.aggro else 0) | (16 if en.held else 0) | (32 if en._under else 0)
+		var f := (1 if en.tumbling else 0) | (2 if en._freeze_t > 0.0 else 0) | (4 if en._stun_t > 0.0 else 0) | (8 if en.aggro else 0) | (16 if en.held else 0) | (32 if en._under else 0) | (64 if en._float_t > 0.0 or en._fling_t > 0.0 else 0)
 		out.append_array([id, en.global_position.x, en.global_position.y, en.global_position.z, en._model.rotation.y if en._model else 0.0, en.hp / en.max_hp, f])
 		if out.size() > 230:
 			_foes.rpc(out)
@@ -649,6 +651,23 @@ func _hit_foe(id: int, info: Dictionary) -> void:
 	(e as Enemy).take_hit(info)
 	if r and is_instance_valid(e) and not e.dead:
 		(e as Enemy).target = r
+
+
+## Your mind has hold of a villain the host is running.
+func mind(e: Enemy, v: Vector3, time: float, throw: bool, d: float, slot: int) -> void:
+	_mind.rpc_id(1, e.net_id, v, time, throw, d, slot)
+
+
+@rpc("any_peer", "reliable")
+func _mind(id: int, v: Vector3, time: float, throw: bool, d: float, slot: int) -> void:
+	var e: Variant = enemies.get(id)
+	var r := remote(multiplayer.get_remote_sender_id())
+	if not hosting or r == null or not is_instance_valid(e) or not v.is_finite():
+		return
+	if throw:
+		(e as Enemy).fling(v.limit_length(45.0), r, clampf(d, 0.0, 400.0), clampi(slot, 0, 4))
+	elif v.distance_to(r.global_position) < 70.0:
+		(e as Enemy).levitate(v, clampf(time, 0.0, 1.0), r)
 
 
 func foe_died(e: Enemy) -> void:

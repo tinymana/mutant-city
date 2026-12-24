@@ -9,7 +9,7 @@ var bad := 0
 
 func _ready() -> void:
 	role = "join" if OS.get_cmdline_user_args().has("join") else "host"
-	get_tree().create_timer(280.0, true, false, true).timeout.connect(func() -> void:
+	get_tree().create_timer(330.0, true, false, true).timeout.connect(func() -> void:
 		print("[%s] FAIL timed out" % role)
 		get_tree().quit(9))
 	_run.call_deferred()
@@ -142,6 +142,28 @@ func _host_bosses(m: Node, r: RemoteHero) -> void:
 	await wait(1.5)
 	n.take_hit({"damage": 9999999.0, "source": m.hero, "slot": 1})
 	await wait(3.0)
+	# Aliens, and a friend who can lift people with their mind.
+	d._stage_t = 0.0
+	await wait(0.5)
+	for c in d.crews:
+		for e in c:
+			if is_instance_valid(e):
+				e.queue_free()
+	d._crew_t = 999.0
+	d.begin_event("invasion")
+	var ships: Array = d._alive.filter(func(e: Variant) -> bool: return e is Saucer and e != d.mothership)
+	check(ships.size() == 4, "one more saucer for one more hero (%d)" % ships.size())
+	check(await until(func() -> bool: return d._alive.any(func(e: Variant) -> bool: return is_instance_valid(e) and not e is Saucer and e.tumbling and e._float_t > 0.0), 40.0), "your friend's mind lifts a villain you're running")
+	check(await until(func() -> bool: return d._alive.any(func(e: Variant) -> bool: return is_instance_valid(e) and not e is Saucer and e._fling_t > 0.0), 20.0), "and throws it")
+	await wait(4.0)
+	for s in ships:
+		if is_instance_valid(s) and not s.dead:
+			s.take_hit({"damage": 99999.0, "source": m.hero, "slot": 0, "point": s.global_position})
+	check(await until(func() -> bool: return d._phase == 2, 20.0), "the mothership comes down")
+	await wait(4.0)
+	d.mothership.take_hit({"damage": 999999.0, "source": m.hero, "slot": 0, "point": d.mothership.global_position})
+	check(d.stage == "cleanup", "and goes home")
+	await wait(3.0)
 
 
 func _calm_foe(n: Nemesis) -> void:
@@ -174,6 +196,31 @@ func _join_bosses(m: Node) -> void:
 	check(await until(func() -> bool: return n.framed.size() == 1), "and it's pinned on you (%s)" % Game.money(Game.owed - owed))
 	check(await until(func() -> bool: return Game.owed <= owed), "beating them tears it all up")
 	check(await until(func() -> bool: return int(own["beaten"]) == 1), "and your nemesis remembers it")
+	await wait(1.0)
+	var crafts := func() -> Array: return Net.enemies.values().filter(func(e: Variant) -> bool: return is_instance_valid(e) and e is Saucer)
+	check(await until(func() -> bool: return crafts.call().size() == 5), "the host's saucers are in your sky too")
+	check(await until(func() -> bool: return d.is_invasion()), "you know it's an invasion")
+	var greeter := [null]
+	check(await until(func() -> bool:
+		for e in Net.enemies.values():
+			if is_instance_valid(e) and not e is Saucer and e.gang == "visitors" and not e.dead:
+				greeter[0] = e
+				return true
+		return false), "aliens on the street")
+	var g: Enemy = greeter[0]
+	m.hero.global_position = g.global_position + Vector3(0, 12, 8)
+	await wait(0.6)
+	for i in 14:
+		if is_instance_valid(g):
+			g.levitate(g._net_pos * Vector3(1, 0, 1) + Vector3.UP * 6.0, 0.4, m.hero)
+		await wait(0.12)
+	check(is_instance_valid(g) and g.tumbling and g.middle().y > 2.5, "you see it float (%.1f m)" % (g.middle().y if is_instance_valid(g) else 0.0))
+	if is_instance_valid(g):
+		g.fling(Vector3(20, 4, 0), m.hero, 10.0, 2)
+	check(await until(func() -> bool: return crafts.call().any(func(s: Saucer) -> bool: return s._beam_on), 30.0), "you see the beam")
+	check(await until(func() -> bool: return is_instance_valid(d.mothership) and d.mothership.mode == "engaged", 40.0), "the mothership comes down here too")
+	check(m.hud._boss == d.mothership, "and its health is on your screen")
+	check(await until(func() -> bool: return d.stage == "cleanup", 20.0), "and leaves")
 	await wait(1.0)
 
 

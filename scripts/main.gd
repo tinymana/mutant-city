@@ -90,6 +90,10 @@ func _ready() -> void:
 		director.start_titan()
 	else:
 		director.start()
+		if Game.mode == "invasion" and not Net.active:
+			get_tree().create_timer(4.0).timeout.connect(func() -> void:
+				if director.stage == "patrol":
+					director.begin_event("invasion"))
 		if YearBook.jailed():
 			life.go_to_jail()
 		elif int(Game.career.get("probation", 0)) > 0:

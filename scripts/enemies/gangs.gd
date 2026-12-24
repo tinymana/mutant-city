@@ -29,6 +29,12 @@ const LIST := {
 		"units": {"thug": "Repo collector", "gunner": "Repo tow man", "brute": "Repo bouncer", "boss": "The Bailiff"},
 		"shouts": ["PAST DUE!", "WE CALLED FIRST!", "NOTHING PERSONAL!", "SIGN HERE!"], "raid": "MASS REPOSSESSION",
 		"trick": "They hook you and take your Clout. Knock them out to get it back."},
+	# From out of town. They only turn up with a mothership (and, now and then, in jail).
+	"visitors": {
+		"name": "Zorble Vacation Club", "tag": "ZORBLE", "color": Color(0.5, 1.0, 0.85), "shot": Color(0.5, 1.0, 0.85),
+		"units": {"thug": "Zorble greeter", "gunner": "Zorble photographer", "brute": "Zorble closer", "boss": "The Regional Manager", "saucer": "Tour saucer", "mothership": "The Mothership"},
+		"shouts": ["GREETINGS!", "FREE GIFT!", "ONLY 90 MINUTES!", "SAY CHEESE!", "NO OBLIGATION!"], "raid": "GUIDED TOUR",
+		"trick": "Their shots make you weightless for a moment."},
 }
 
 ## Who works where. The first is the usual crowd.
@@ -76,6 +82,13 @@ static func dress(look: Dictionary, gang: String, kind: String, rng: RandomNumbe
 			second = Color(0.12, 0.09, 0.14)
 			p = {"boots": second, "gloves": Color(0.95, 0.93, 0.9), "cape": Color(0.7, 0.1, 0.2)}
 			look["accent"] = Color(1.0, 0.85, 0.4)
+		"visitors":
+			main = [Color(0.62, 0.34, 0.72), Color(0.9, 0.46, 0.62), Color(0.26, 0.5, 0.75)][rng.randi_range(0, 2)]
+			second = Color(0.93, 0.9, 0.82)
+			look["skin"] = Color(0.45, 0.85, 0.4).lightened(rng.randf() * 0.2)
+			p = {"boots": Color(0.95, 0.8, 0.3), "gloves": look["skin"], "belt": Color(0.95, 0.8, 0.3)}
+			look["hair_style"] = "none"
+			look["accent"] = Color(0.95, 0.8, 0.3)
 		"repo":
 			main = Color(0.2, 0.34, 0.27).lightened(rng.randf() * 0.08)
 			second = Color(0.16, 0.16, 0.18)
@@ -85,7 +98,7 @@ static func dress(look: Dictionary, gang: String, kind: String, rng: RandomNumbe
 		c[k] = main
 	for k in ["hips", "thighs", "shins"]:
 		c[k] = second
-	c["mask"] = second if gang != "encore" else Color(0.97, 0.95, 0.9)
+	c["mask"] = look["skin"] if gang == "visitors" else (second if gang != "encore" else Color(0.97, 0.95, 0.9))
 	if kind == "brute" or kind == "boss":
 		p["shoulders"] = look["accent"]
 	look["pieces"] = p
@@ -128,6 +141,20 @@ static func headgear(avatar: Avatar, gang: String, kind: String) -> void:
 					{"size": Vector3(0.36, 0.03, 0.36), "pos": Vector3(0, 0.2, 0), "color": Color(0.12, 0.09, 0.14)},
 					{"size": Vector3(0.25, 0.05, 0.23), "pos": Vector3(0, 0.23, -0.01), "color": Color(0.8, 0.15, 0.3)},
 				])
+		"visitors":
+			# A big green head, bigger eyes, and a tour guide's visor.
+			var s := 1.0 if kind != "brute" else 1.25
+			var skin := Color(0.5, 0.87, 0.44)
+			Comic.sphere(head, 0.25 * s, skin, Vector3(0, 0.17, -0.02))
+			for x in [-0.1, 0.1]:
+				var eye := Comic.sphere(head, 0.085 * s, Color(0.04, 0.05, 0.09), Vector3(x * s, 0.13, 0.17 * s))
+				eye.scale = Vector3(0.8, 1.35, 0.6)
+				eye.rotation.z = x * 3.5
+				var stalk := Comic.box(head, Vector3(0.018, 0.2, 0.018), skin.darkened(0.2), Vector3(x * s, 0.46 * s, 0))
+				stalk.rotation.z = -x * 3.0
+				Comic.sphere(head, 0.045, Color.WHITE, Vector3(x * 1.35 * s, 0.57 * s, 0)).material_override = Comic.glow_material(Color(1.0, 0.45, 0.75))
+			var visor := Comic.box(head, Vector3(0.36 * s, 0.03, 0.2), Color(1.0, 0.85, 0.3), Vector3(0, 0.285 * s, 0.2 * s))
+			visor.rotation.x = 0.15
 		"repo":
 			Comic.merged(head, [
 				{"size": Vector3(0.25, 0.1, 0.27), "pos": Vector3(0, 0.2, -0.01), "color": Color(0.16, 0.42, 0.26)},

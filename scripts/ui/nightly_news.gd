@@ -21,7 +21,7 @@ static func report(stats: Dictionary, trust: float, owed: int, district: String,
 	var wreck := int(stats.get("biggest_wreck", 0))
 	var vols := int(stats.get("volunteer_fixes", 0))
 	var score := kos * 1.0 + won * 6.0 - lost * 6.0 + titans * 25.0 + jobs_done * 1.5 + saved * 2.0 + fires * 3.0 \
-		- hurt * 5.0 - int(stats.get("displaced", 0)) * 0.15 - int(stats.get("hospital", 0)) * 4.0 - owed / 150000.0 + (trust - 70.0) * 0.3
+		- hurt * 5.0 - int(stats.get("displaced", 0)) * 0.15 - int(stats.get("hospital", 0)) * 4.0 - int(stats.get("abducted", 0)) * 3.0 - owed / 150000.0 + (trust - 70.0) * 0.3
 	var tone := "neutral"
 	if score >= 18.0 and hurt <= 2 and trust >= 60.0:
 		tone = "good"
@@ -36,6 +36,10 @@ static func report(stats: Dictionary, trust: float, owed: int, district: String,
 	if titans > 0:
 		var tn: String = str(tlist[tlist.size() - 1]).to_upper() if not tlist.is_empty() else "THE TITAN"
 		headline = {"good": "%s TOPPLES %s!" % [hero, tn], "neutral": "%s DOWN, BUT AT WHAT COST?" % tn, "bad": "TITAN BEATEN, %s BEATEN WORSE" % place}[tone]
+	elif int(stats.get("invasions_beaten", 0)) > 0:
+		headline = {"good": "%s CANCELS ALIEN VACATION" % hero, "neutral": "ALIENS LEAVE %s, GIVE IT TWO STARS" % place, "bad": "ALIENS LEAVE %s, CITING THE HERO" % place}[tone]
+	elif int(stats.get("abducted", 0)) > 0:
+		headline = "%d RESIDENT%s TAKEN TO 90-MINUTE PRESENTATION" % [int(stats["abducted"]), "" if int(stats["abducted"]) == 1 else "S"]
 	elif int(stats.get("nemesis_beaten", 0)) > 0:
 		headline = {"good": "%s TEARS UP %s'S PHONY BILLS" % [hero, nem], "neutral": "%s BEATEN; CITY ASKS WHO HIRED THEM" % nem, "bad": "%s BEATEN, REAL DAMAGE STILL VERY REAL" % nem}[tone]
 	elif hurt >= 3:
@@ -59,6 +63,8 @@ static func report(stats: Dictionary, trust: float, owed: int, district: String,
 		stories.append("Damage blamed on the hero: %s. Fixed so far: %s. Still owed: %s." % [Game.money(caused), Game.money(fixed), Game.money(owed)])
 	if int(stats.get("nemesis_escaped", 0)) > 0:
 		stories.append("%s got away, waving a stack of bills with our hero's name on them." % str(stats.get("nemesis_name", "A villain")))
+	if int(stats.get("abducted", 0)) > 0:
+		stories.push_front("%d taken by aliens. Families have received a postcard and a payment plan." % int(stats["abducted"]))
 	if hurt > 0:
 		stories.append("%d resident%s hurt in the crossfire." % [hurt, " was" if hurt == 1 else "s were"])
 	var shut: Array = stats.get("shops_closed", [])

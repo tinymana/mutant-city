@@ -12,6 +12,8 @@ const KINDS := {
 	"gunner": {"hp": 45.0, "speed": 5.4, "dmg": 5.0, "range": 22.0, "cd": 1.6, "xp": 12, "scale": 0.95, "jacket": Color(0.42, 0.2, 0.5), "skin": Color(0.7, 0.62, 0.85), "resist": 1.0},
 	"brute": {"hp": 240.0, "speed": 4.8, "dmg": 16.0, "range": 3.6, "cd": 2.6, "xp": 45, "scale": 1.5, "jacket": Color(0.5, 0.15, 0.12), "skin": Color(0.6, 0.6, 0.66), "resist": 0.45},
 	"boss": {"hp": 1600.0, "speed": 5.6, "dmg": 24.0, "range": 5.0, "cd": 1.6, "xp": 300, "scale": 2.5, "jacket": Color(0.75, 0.12, 0.12), "skin": Color(0.5, 0.45, 0.62), "resist": 0.12},
+	"saucer": {"hp": 230.0, "speed": 8.0, "dmg": 8.0, "range": 42.0, "cd": 3.4, "xp": 55, "scale": 2.2, "jacket": Color(0.7, 0.75, 0.85), "skin": Color(0.45, 0.85, 0.4), "resist": 0.6},
+	"mothership": {"hp": 1500.0, "speed": 3.0, "dmg": 13.0, "range": 75.0, "cd": 2.4, "xp": 260, "scale": 7.0, "jacket": Color(0.7, 0.75, 0.85), "skin": Color(0.45, 0.85, 0.4), "resist": 0.0},
 	"nemesis": {"hp": 620.0, "speed": 7.4, "dmg": 15.0, "range": 20.0, "cd": 1.9, "xp": 180, "scale": 1.12, "jacket": Color(0.4, 0.2, 0.5), "skin": Color(0.8, 0.6, 0.5), "resist": 0.4},
 }
 
@@ -69,6 +71,17 @@ var _home := Vector3.ZERO
 var _leash_t := 0.0
 var _tumble_t := 0.0
 var _last_kb := Vector3.ZERO
+## Held up in the air by somebody's mind, and what happens when they let go.
+var _float_t := 0.0
+var _float_to := Vector3.ZERO
+var _fling_t := 0.0
+var _fling_vel := Vector3.ZERO
+var _fling_dmg := 0.0
+var _fling_slot := 0
+var _fling_by: Variant = null
+var _fling_hit: Array = []
+var _adrift := false
+var _mind_t := 0.0
 var _swing_dir := Vector3.ZERO
 var _swing_both := false
 var _vandal: Node3D
@@ -201,6 +214,7 @@ func hear(pos: Vector3, yaw: float, frac: float, flags: int) -> void:
 	if ice != (_freeze_t > 0.0):
 		_freeze_t = 1.0 if ice else 0.0
 		_show_ice(ice)
+	_adrift = (flags & 64) != 0
 	var limp := (flags & 1) != 0
 	if limp and not avatar.ragdolling:
 		avatar.ragdoll(_last_kb * 0.9 + Vector3.UP * 2.0)
@@ -225,7 +239,12 @@ func _puppet_step(delta: float) -> void:
 		global_position = _net_pos
 	else:
 		global_position = global_position.lerp(_net_pos, 1.0 - exp(-11.0 * delta))
+	_mind_t = maxf(0.0, _mind_t - delta)
 	if tumbling:
+		# In the air on the host's say-so: the body goes where theirs goes.
+		if _adrift:
+			var to := _net_pos + Vector3.UP * 0.95 * float(cfg["scale"]) - avatar.hips_position()
+			avatar.steer((to * 7.0).limit_length(36.0), 14.0 * delta)
 		return
 	_model.rotation.y = lerp_angle(_model.rotation.y, _net_yaw, 12.0 * delta)
 	var v := (global_position - before) / maxf(delta, 0.001)
@@ -466,6 +485,10 @@ func _burrow() -> void:
 func _shot_lands(h: Hero, aim: Vector3) -> void:
 	var hit := {"damage": float(cfg["dmg"]), "source": self, "knockback": aim * 2.0}
 	match gang:
+		"visitors":
+			# Weightless for a second. It's in the brochure.
+			hit["knockback"] = aim * 3.0 + Vector3.UP * 11.0
+			Comic.sfx(get_tree(), h.global_position + Vector3.UP * 2.3, "WHEEE!", Color(0.5, 1.0, 0.85), 80)
 		"static":
 			hit["drain"] = 14.0
 		"repo":
@@ -905,6 +928,12 @@ func _tumble(kb: Vector3) -> void:
 func _tumble_step(delta: float) -> void:
 	_tumble_t += delta
 	var hips := avatar.hips_position()
+	if _float_t > 0.0:
+		_float_t -= delta
+		_tumble_t = 0.0
+		avatar.steer(((_float_to - hips) * 4.5).limit_length(17.0 if kind != "boss" else 11.0), 9.0 * delta)
+	elif _fling_t > 0.0:
+		_flying(delta, hips)
 	global_position = Vector3(hips.x, hips.y - 0.95 * float(cfg["scale"]), hips.z)
 	if _tumble_t > 0.7 and (avatar.ragdoll_settled() or _tumble_t > 2.2):
 		var at := avatar.end_ragdoll()
@@ -913,6 +942,94 @@ func _tumble_step(delta: float) -> void:
 		tumbling = false
 		_busy = 1.3
 		avatar.play_once("get_up", "idle", 0.1, 1.6)
+
+
+## The middle of the body, wherever it's got to.
+func middle() -> Vector3:
+	return avatar.hips_position() if avatar and avatar.ragdolling else global_position + Vector3.UP * 0.95 * float(cfg["scale"])
+
+
+## Lifted off the ground, limp, by somebody thinking hard. Works on anybody, however big.
+func levitate(to: Vector3, time: float, by: Hero) -> void:
+	if dead or held or _under:
+		return
+	if puppet:
+		if _mind_t <= 0.0:
+			_mind_t = 0.12
+			Net.mind(self, to, time, false, 0.0, 0)
+		return
+	if loiter and not aggro:
+		alert_crew()
+	if not tumbling:
+		_freeze_t = 0.0
+		_show_ice(false)
+		avatar.freeze(false)
+		_charge_t = 0.0
+		_tumble(Vector3.UP * 5.0)
+	_float_to = to
+	_float_t = time
+	_fling_t = 0.0
+	_fling_by = by
+
+
+## Thrown. Whatever they hit gets hit by them.
+func fling(vel: Vector3, by: Hero, d := 0.0, slot := 0) -> void:
+	if dead or held:
+		return
+	if puppet:
+		Net.mind(self, vel, 0.0, true, d, slot)
+		return
+	if not tumbling:
+		_tumble(Vector3.UP)
+	_float_t = 0.0
+	_tumble_t = 0.0
+	_fling_t = 1.8
+	_fling_vel = vel
+	_fling_dmg = d
+	_fling_slot = slot
+	_fling_by = by
+	_fling_hit = [self]
+	avatar.steer(vel, 1.0)
+
+
+func _flying(delta: float, hips: Vector3) -> void:
+	_fling_t -= delta
+	var s := float(cfg["scale"])
+	var speed := _fling_vel.length()
+	# Bowling.
+	for n in get_tree().get_nodes_in_group("enemies"):
+		var e := n as Enemy
+		if e == null or _fling_hit.has(e) or e.dead or e.held or e.middle().distance_to(hips) > 1.5 * s + 0.6:
+			continue
+		_fling_hit.append(e)
+		if e._fling_t <= 0.0:
+			_mind_hit(e, _fling_dmg * 0.6, _fling_vel.normalized() * minf(speed, 20.0) * 0.8 + Vector3.UP * 4.0)
+	var ahead := Combat.ray(self, hips, hips + _fling_vel * maxf(delta, 0.016) + _fling_vel.normalized() * 0.55 * s, Combat.WORLD | Combat.PROPS, [get_rid()])
+	if not ahead.is_empty() and speed > 6.0:
+		_splat(ahead["position"], speed)
+		return
+	_fling_vel.y -= 13.0 * delta
+	if speed > 1.0:
+		avatar.steer(_fling_vel, 16.0 * delta)
+
+
+## Found something solid.
+func _splat(p: Vector3, speed: float) -> void:
+	_fling_t = 0.0
+	var tree := get_tree()
+	Comic.ring(tree, p, 2.6, Color(1.0, 0.9, 0.5), 0.25)
+	Comic.burst(tree, p, Color(0.8, 0.76, 0.7), 16, 7.0, 0.35, 0.5)
+	Comic.sfx(tree, p + Vector3.UP * 1.6, ["SPLAT!", "WHUMP!", "THUD!", "BONK!"].pick_random(), Color(1.0, 0.9, 0.4), 120)
+	Sound.at("punch_big", p)
+	var by: Variant = _fling_by
+	if is_instance_valid(by) and by is Hero and (by as Hero).is_local:
+		# People make a smaller hole than cars do. They still make a hole.
+		Combat.hit_sphere(self, p, 1.3, {"damage": _fling_dmg * 0.5 * float(cfg["scale"]), "source": by, "building": 0.6, "slot": _fling_slot}, Combat.WORLD | Combat.PROPS)
+	_mind_hit(self, _fling_dmg * clampf(speed / 24.0, 0.6, 1.5), Vector3.ZERO)
+
+
+func _mind_hit(e: Enemy, d: float, kb: Vector3) -> void:
+	e.take_hit({"damage": d, "source": _fling_by if is_instance_valid(_fling_by) else null, "knockback": kb, "slot": _fling_slot, "pierce": true, "point": e.middle()})
 
 
 ## Swings an arm (or both) toward a world direction for a moment: punches, shots, slams, throws.

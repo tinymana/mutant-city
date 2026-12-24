@@ -115,6 +115,15 @@ var _gbank := 0.0
 var _prev_speed := 0.0
 var _interest := Vector3.ZERO
 var _interest_t := 0.0
+# Between physics steps: where you were, so the picture moves on every frame the screen
+# draws instead of 60 times a second. `_slip` hides small jumps in position (vaults), and
+# `_trail_cam` lets the camera hang back a touch when you surge.
+var _was := Vector3.INF
+var _slip := Vector3.ZERO
+var _trail_cam := Vector3.ZERO
+var _model_at := Vector3.ZERO
+var _stepped := false
+const EYE := Vector3(0, 1.75, 0)
 # In the air: how much of the jump pose is on, and the touchdown crouch.
 var _air_w := 0.0
 var _land_w := 0.0
@@ -124,6 +133,10 @@ const TUMBLE_AT := 13.0
 
 func _ready() -> void:
 	add_to_group("heroes")
+	set_process(is_local)
+	if is_local:
+		process_priority = -10
+		get_tree().physics_frame.connect(_before_step)
 	collision_layer = Combat.HERO
 	collision_mask = Combat.WORLD | Combat.PROPS | Combat.ENEMIES
 	var cs := CollisionShape3D.new()
@@ -216,6 +229,39 @@ func _unhandled_input(event: InputEvent) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
+## Just before each physics step: put the body back where the game thinks it is.
+func _before_step() -> void:
+	if not is_inside_tree() or model == null:
+		return
+	if not _stepped:
+		model.position = _model_at
+	_was = global_position
+	_stepped = true
+
+
+## Every frame the screen draws: smooth position, and the camera turns the moment the mouse does.
+func _process(delta: float) -> void:
+	if model == null or pivot == null:
+		return
+	if _stepped:
+		_model_at = model.position
+		_stepped = false
+	pivot.rotation.y = _yaw
+	arm.rotation.x = _pitch
+	if _was == Vector3.INF or _was.distance_to(global_position) > 3.0:
+		# Teleported (or just arrived): nothing to smooth.
+		_was = global_position
+		_trail_cam = Vector3.ZERO
+	var off := (_was - global_position) * (1.0 - Engine.get_physics_interpolation_fraction())
+	_slip = _slip.lerp(Vector3.ZERO, 1.0 - exp(-13.0 * delta))
+	off += _slip
+	var hang := (-velocity * 0.045).limit_length(0.75) if not tumbling else Vector3.ZERO
+	hang.y *= 0.8
+	_trail_cam = _trail_cam.lerp(hang, 1.0 - exp(-7.0 * delta))
+	pivot.position = EYE + off + _trail_cam
+	model.position = _model_at + (off if not avatar.ragdolling else Vector3.ZERO)
+
+
 func _physics_process(delta: float) -> void:
 	_since_hurt += delta
 	_since_attack += delta
@@ -259,8 +305,10 @@ func _physics_process(delta: float) -> void:
 		speed *= 0.92
 	if busy:
 		speed *= 0.35
+	if _recover > 0.0 and _recover < 0.6 and _ctl() and (Input.is_action_just_pressed("jump") or Input.is_action_just_pressed("dodge")):
+		_recover = 0.0
 	if _recover > 0.0:
-		speed = 0.0
+		speed *= clampf(1.0 - _recover * 2.0, 0.0, 1.0)
 	_dodge_cd = maxf(0.0, _dodge_cd - delta)
 	_iframes = maxf(0.0, _iframes - delta)
 	_anim_lock = maxf(0.0, _anim_lock - delta)
@@ -276,6 +324,8 @@ func _physics_process(delta: float) -> void:
 	else:
 		_run_and_jump(delta, dir, speed, sprinting)
 	var was_air := not is_on_floor()
+	if not flying and is_on_floor() and _dodge_t <= 0.0:
+		_hop_over(dir)
 	_pre_vel = velocity
 	move_and_slide()
 	if flying and is_on_floor():
@@ -451,8 +501,38 @@ func _try_vault(wall_normal: Vector3) -> void:
 	var clear := Combat.ray(self, global_position + Vector3.UP * 2.4, top, Combat.WORLD, [get_rid()])
 	if not clear.is_empty():
 		return
+	var before := global_position
 	global_position = (hit["position"] as Vector3) + Vector3.UP * 0.05
-	velocity = fwd * 6.0
+	_was = global_position
+	_slip += before - global_position
+	# Keep your speed over the edge.
+	velocity = fwd * maxf(6.0, minf(_pre_vel.length(), SPRINT) * 0.85)
+
+
+## Running at a car, a bench or a planter: over it, not into it. No button needed.
+func _hop_over(dir: Vector3) -> void:
+	var run := Vector3(velocity.x, 0, velocity.z)
+	var sp := run.length()
+	if sp < 6.0 or dir.dot(run.normalized()) < 0.6:
+		return
+	var fwd := run.normalized()
+	var reach := 0.7 + sp * 0.13
+	var feet := global_position + Vector3.UP * 0.35
+	var hit := Combat.ray(self, feet, feet + fwd * reach, Combat.WORLD | Combat.PROPS, [get_rid()])
+	if hit.is_empty() or absf((hit["normal"] as Vector3).y) > 0.5:
+		return
+	# Low enough to clear? Look over it at head height, then down onto it.
+	var over := global_position + Vector3.UP * 2.3
+	var past: Vector3 = (hit["position"] as Vector3) + fwd * 0.4
+	if not Combat.ray(self, over, over + fwd * (reach + 1.2), Combat.WORLD | Combat.PROPS, [get_rid()]).is_empty():
+		return
+	var top := Combat.ray(self, Vector3(past.x, global_position.y + 2.3, past.z), Vector3(past.x, global_position.y + 0.1, past.z), Combat.WORLD | Combat.PROPS, [get_rid()])
+	var h: float = ((top["position"] as Vector3).y if not top.is_empty() else (hit["position"] as Vector3).y + 0.5) - global_position.y
+	velocity.y = sqrt(2.0 * GRAVITY * (h + 0.45))
+	_after_jump()
+	_coyote = 0.0
+	_jump_cut = true
+	_one_shot("sprint_roll", 0.42, 1.8)
 
 
 ## Dodge roll: a quick burst with a moment where hits miss.
@@ -561,8 +641,8 @@ func _land_from_flight(hard: bool) -> void:
 	# Hero landing: crack the street, knock back anyone close.
 	var glow: Color = Game.power_info()["glow"]
 	velocity = Vector3.ZERO
-	_recover = 0.35
-	_one_shot("ground_slam", 0.6, 1.6)
+	_recover = 0.22
+	_one_shot("ground_slam", 0.45, 2.0)
 	Comic.ring(get_tree(), global_position, 6.0, glow, 0.35)
 	Comic.burst(get_tree(), global_position + Vector3.UP * 0.3, Color(0.75, 0.7, 0.65), 24, 8.0, 0.5, 0.6)
 	Comic.sfx(get_tree(), global_position + Vector3.UP * 1.5, "THOOM!", Color(1.0, 0.8, 0.3), 130)
@@ -711,10 +791,14 @@ static func con_of(n: Node3D) -> Dictionary:
 		return {"name": "?", "rank": "", "color": Color(1, 1, 1)}
 	var nm := "%s  LV %d" % [e.display_name if e.display_name != "" else e.kind.capitalize(), e.level]
 	# City of Heroes colors: how tough they are for YOU, at a glance.
-	var c := level_color(e.level - Game.level + {"brute": 1, "boss": 3, "nemesis": 2}.get(e.kind, 0))
+	var c := level_color(e.level - Game.level + {"brute": 1, "boss": 3, "nemesis": 2, "saucer": 1, "mothership": 3}.get(e.kind, 0))
 	match e.kind:
 		"brute":
 			return {"name": nm, "rank": "LIEUTENANT", "color": c}
+		"saucer":
+			return {"name": nm, "rank": "TOUR BUS", "color": c}
+		"mothership":
+			return {"name": nm, "rank": "HEAD OFFICE", "color": c}
 		"nemesis":
 			return {"name": nm, "rank": "ARCH-NEMESIS", "color": c}
 		"boss":
@@ -744,6 +828,8 @@ func target_point(n: Node3D) -> Vector3:
 		if not ti.weak_bones.is_empty():
 			return ti.bone_pos(ti.weak_bones[0])
 		return ti.global_position + Vector3.UP * 6.0
+	if n is Saucer:
+		return n.global_position
 	var s := 1.0
 	if n is Enemy:
 		s = float((n as Enemy).cfg.get("scale", 1.0))
@@ -849,7 +935,6 @@ func _after_attack(slot: int) -> void:
 	_since_attack = 0.0
 	_punch = 0.18
 	_two_hand = slot != 0
-	model.rotation.y = _yaw + PI
 	power_used.emit(slot)
 
 
@@ -979,10 +1064,11 @@ func _stand_up() -> void:
 	global_position = (hit["position"] if not hit.is_empty() else at - Vector3.UP * 0.95) + Vector3.UP * 0.05
 	velocity = Vector3.ZERO
 	tumbling = false
-	_recover = 1.4
+	# Back on your feet fast, and faster still if you jump or dodge out of it.
+	_recover = 0.75
 	model.rotation = Vector3(0.0, model.rotation.y, 0.0)
 	_pivot_model()
-	avatar.play_once("get_up", "idle", 0.1, 1.5)
+	avatar.play_once("get_up", "idle", 0.1, 2.5)
 
 
 func _knock_out() -> void:
@@ -1113,11 +1199,15 @@ func _animate(delta: float, speed: float) -> void:
 	if speed > 0.5:
 		var move_yaw := atan2(velocity.x, velocity.z)
 		var yaw_to := move_yaw
-		if _since_attack <= 0.6 and absf(angle_difference(move_yaw, aim_yaw)) > 1.15:
+		var apart := angle_difference(aim_yaw, move_yaw)
+		if _since_attack <= 0.6 and absf(apart) > 2.1:
 			yaw_to = aim_yaw
-		model.rotation.y = lerp_angle(model.rotation.y, yaw_to, 10.0 * delta)
+		elif _since_attack <= 0.6 and absf(apart) > 1.0:
+			# Shooting while running sideways: the legs keep going, the waist does the rest.
+			yaw_to = aim_yaw + signf(apart)
+		model.rotation.y = lerp_angle(model.rotation.y, yaw_to, 1.0 - exp(-13.0 * delta))
 	elif _since_attack <= 0.6:
-		model.rotation.y = lerp_angle(model.rotation.y, aim_yaw, 16.0 * delta)
+		model.rotation.y = lerp_angle(model.rotation.y, aim_yaw, 1.0 - exp(-24.0 * delta))
 	_air = 0.0 if is_on_floor() else _air + delta
 	var lean := 0.0
 	if _anim_lock > 0.0:

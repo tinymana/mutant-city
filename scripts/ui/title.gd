@@ -63,11 +63,21 @@ func _ready() -> void:
 	var co := UIKit.button("PLAY WITH FRIENDS", Color(0.55, 1.0, 0.65), 32)
 	co.pressed.connect(func() -> void: add_child(CoopPanel.new()))
 	side.add_child(co)
-	var titan := UIKit.button("TITAN TEST: TYRANNOX ATTACKS", Color(0.55, 0.95, 1.0), 30)
+	var tests := HBoxContainer.new()
+	tests.add_theme_constant_override("separation", 12)
+	side.add_child(tests)
+	var titan := UIKit.button("TITAN TEST", Color(0.55, 0.95, 1.0), 30)
+	titan.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	titan.pressed.connect(func() -> void:
 		Game.mode = "titan"
 		_start())
-	side.add_child(titan)
+	tests.add_child(titan)
+	var alien := UIKit.button("ALIEN TEST", Color(0.6, 1.0, 0.8), 30)
+	alien.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	alien.pressed.connect(func() -> void:
+		Game.mode = "invasion"
+		_start())
+	tests.add_child(alien)
 	var reroll := UIKit.button("⚡ ROLL A NEW MUTATION", Color(1, 1, 1), 30)
 	reroll.pressed.connect(func() -> void:
 		Game.roll_build()
@@ -78,8 +88,10 @@ func _ready() -> void:
 	var tv := VBoxContainer.new()
 	test_box.add_child(tv)
 	tv.add_child(UIKit.label("PLAY-TEST: PICK A POWER SET", 20, UIKit.GOLD))
-	var prow := HBoxContainer.new()
-	prow.add_theme_constant_override("separation", 8)
+	var prow := GridContainer.new()
+	prow.columns = 4
+	prow.add_theme_constant_override("h_separation", 8)
+	prow.add_theme_constant_override("v_separation", 8)
 	tv.add_child(prow)
 	for id in Game.POWER_SETS:
 		var b := UIKit.button(Game.POWER_SETS[id]["name"], Game.POWER_SETS[id]["suit"].lightened(0.35), 17)
@@ -101,11 +113,16 @@ func _ready() -> void:
 		mrow.add_child(b)
 	var fresh := UIKit.button("NEW GAME", Color(1.0, 0.7, 0.62), 28)
 	fresh.pressed.connect(_ask_new_game)
-	side.add_child(fresh)
-	side.move_child(fresh, _play.get_index() + 1)
-	var quit := UIKit.button("QUIT", Color(1, 1, 1), 24)
+	fresh.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var quit := UIKit.button("QUIT", Color(1, 1, 1), 28)
+	quit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	quit.pressed.connect(func() -> void: get_tree().quit())
-	side.add_child(quit)
+	var ends := HBoxContainer.new()
+	ends.add_theme_constant_override("separation", 12)
+	ends.add_child(fresh)
+	ends.add_child(quit)
+	side.add_child(ends)
+	side.move_child(ends, _play.get_index() + 1)
 	var foot := UIKit.label("© 2026 Tiny Mana Studios · placeholder art · in development", 18, Color(1, 1, 1), false)
 	foot.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	foot.position = Vector2(40, -40)
