@@ -8,6 +8,7 @@ var gravity := 0.0
 var mask := Combat.HERO_TARGETS
 var life := 2.5
 var on_hit: Callable
+var _by: WeakRef
 var exclude: Array = []
 var _trail: CPUParticles3D
 
@@ -18,6 +19,8 @@ static func launch(parent: Node, from: Vector3, vel: Vector3, color: Color, radi
 	p.gravity = grav
 	p.mask = hit_mask
 	p.on_hit = callback
+	if callback.get_object() != null:
+		p._by = weakref(callback.get_object())
 	p.exclude = excluded
 	parent.add_child(p)
 	p.global_position = from
@@ -76,6 +79,8 @@ func _physics_process(delta: float) -> void:
 func _finish(point: Vector3, collider: Object) -> void:
 	set_physics_process(false)
 	# Whoever threw it may be gone by the time it lands.
-	if on_hit.is_valid() and is_instance_valid(on_hit.get_object()):
+	# (Remembered at launch: a callback can't be asked about an owner that no longer exists.)
+	var by: Variant = _by.get_ref() if _by else null
+	if by != null and not (by is Node and (by as Node).is_queued_for_deletion()):
 		on_hit.call(point, collider)
 	queue_free()

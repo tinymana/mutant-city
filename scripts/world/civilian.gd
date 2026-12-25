@@ -125,6 +125,7 @@ func grab() -> void:
 	held = true
 	velocity = Vector3.ZERO
 	collision_layer = 0
+	avatar.nap(false)
 	avatar.play("fall", 0.1)
 	if _help == null:
 		_help = Label3D.new()
@@ -199,6 +200,7 @@ func bury(by_hero: bool) -> void:
 		Game.hurt_residents(1)
 		Game.cause_damage(60000, 6.0, global_position, "resident buried", self)
 	_show_help("HELP! I'M UNDER HERE!", Color(1, 1, 1))
+	avatar.nap(false)
 	avatar.play("knock_down", 0.1)
 
 
@@ -224,8 +226,31 @@ func eaten() -> void:
 	queue_free()
 
 
+## Far away and nothing going on: they stand still and cost next to nothing.
+var _napping := false
+var _nap_t := randf() * 0.5
+
+
+func _far(delta: float) -> bool:
+	_nap_t -= delta
+	if _nap_t <= 0.0:
+		_nap_t = 0.5
+		var far := not (held or avatar.ragdolling or _flee_time > 0.0 or saved or _angry)
+		if far:
+			var reach := Gfx.crowd_range()
+			for h in get_tree().get_nodes_in_group("heroes"):
+				if (h as Node3D).global_position.distance_squared_to(global_position) < reach * reach:
+					far = false
+		if far != _napping:
+			_napping = far
+			avatar.nap(far and not trapped and not tied)
+	return _napping and not (held or avatar.ragdolling or _flee_time > 0.0 or saved)
+
+
 func _physics_process(delta: float) -> void:
 	_t += delta
+	if _far(delta):
+		return
 	if held:
 		return
 	# People glance at a hero who comes close.

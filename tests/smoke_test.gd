@@ -151,9 +151,12 @@ func _run() -> void:
 	check(int(game.stats["kos"]) >= 10, "enemies knocked out (%d)" % int(game.stats["kos"]))
 	var threat_before := director.threat
 	director.begin_event("mugging")
+	await _frames(3)
+	# (Somebody else may have knocked one out already; this is about nobody turning up.)
+	director._done = 0
 	director._event_t = director.MUGGING_TIME + 1.0
 	await _frames(3)
-	check(director.stage == "cleanup" and director.threat > threat_before, "ignore a mugging and they get away (threat rises)")
+	check(director.stage == "cleanup" and director.threat > threat_before, "ignore a mugging and they get away (threat rises: %s, %.2f to %.2f)" % [director.stage, threat_before, director.threat])
 	director._stage_t = 0.0
 	await _frames(3)
 	for en in get_tree().get_nodes_in_group("enemies"):
@@ -308,6 +311,10 @@ func _run() -> void:
 	var spot2 := hero.camera.global_position + fwd2.normalized() * 10.0
 	mark.global_position = Vector3(spot2.x, hero.global_position.y + 0.3, spot2.z)
 	hero._pitch = -0.05
+	# Nobody else in the running: a passing crew could be nearer the crosshair.
+	for other in get_tree().get_nodes_in_group("enemies"):
+		if other != mark:
+			other.queue_free()
 	await _frames(3)
 	hero.set_target(null)
 	hero.endurance = hero.max_endurance

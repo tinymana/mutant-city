@@ -30,6 +30,9 @@ func _ready() -> void:
 	box.grow_vertical = Control.GROW_DIRECTION_BOTH
 	box.custom_minimum_size = Vector2(1560, 880)
 	add_child(box)
+	if Game.touch:
+		box.scale = Vector2.ONE * 1.18
+		box.pivot_offset_ratio = Vector2(0.5, 0.5)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 16)
 	box.add_child(v)

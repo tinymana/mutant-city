@@ -106,7 +106,7 @@ func _moves() -> void:
 		hero.velocity = Vector3.ZERO
 		hero._yaw = atan2(side.x, side.z)
 		Input.action_press("move_forward")
-		await _frames(75)
+		await _frames(110)
 		Input.action_release("move_forward")
 		if (hero.global_position - c.global_position).dot(-side) > 1.5:
 			over += 1

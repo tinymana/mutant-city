@@ -9,6 +9,7 @@ var _play: Button
 func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	get_tree().paused = false
+	Game.fit(1.4)
 	var art := TextureRect.new()
 	art.texture = load("res://assets/ui/key_art.jpg")
 	art.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -25,19 +26,19 @@ func _ready() -> void:
 	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT
 	logo.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	logo.size = Vector2(620, 310)
-	logo.position = Vector2(30, 70)
+	logo.position = Vector2(30 + Game.edge(), 70)
 	add_child(logo)
 	var tag := UIKit.panel(UIKit.GOLD)
 	tag.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	tag.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	tag.position = Vector2(40, -86)
+	tag.position = Vector2(40 + Game.edge(), -86)
 	add_child(tag)
 	tag.add_child(UIKit.label("ISSUE #1 · THE ISLAND · PHASE 1 BUILD", 26))
 	var side := VBoxContainer.new()
 	side.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	side.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	side.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	side.position = Vector2(-60, -50)
+	side.position = Vector2(-60 - Game.edge(), -50)
 	side.custom_minimum_size = Vector2(560, 0)
 	side.add_theme_constant_override("separation", 12)
 	add_child(side)
@@ -125,14 +126,52 @@ func _ready() -> void:
 	side.move_child(ends, _play.get_index() + 1)
 	var foot := UIKit.label("© 2026 Tiny Mana Studios · placeholder art · in development", 18, Color(1, 1, 1), false)
 	foot.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	foot.position = Vector2(40, -40)
+	foot.position = Vector2(40 + Game.edge(), -40)
 	foot.add_theme_color_override("font_outline_color", UIKit.INK)
 	foot.add_theme_constant_override("outline_size", 6)
 	add_child(foot)
+	if Game.touch:
+		quit.visible = false
+		_tuck_away(side, [card_box, reroll, tests, test_box])
 	_refresh()
 	_play.grab_focus()
 	if Net.active and not Net.hosting:
 		Net.leave()
+
+
+## A phone has room for the buttons you need. The play-testing tools go behind one of them.
+func _tuck_away(side: VBoxContainer, extras: Array) -> void:
+	side.custom_minimum_size.x = 500
+	side.add_theme_constant_override("separation", 16)
+	_play.add_theme_font_size_override("font_size", 64)
+	_play.custom_minimum_size.y = 112
+	side.move_child(_play, 0)
+	var veil := ColorRect.new()
+	veil.color = Color(0.05, 0.03, 0.1, 0.8)
+	veil.visible = false
+	add_child(veil)
+	veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var mid := CenterContainer.new()
+	veil.add_child(mid)
+	mid.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 24)
+	mid.add_child(row)
+	for i in 2:
+		var v := VBoxContainer.new()
+		v.custom_minimum_size = Vector2(560, 0)
+		v.add_theme_constant_override("separation", 14)
+		row.add_child(v)
+	for i in extras.size():
+		(extras[i] as Node).reparent(row.get_child(0 if i < 2 else 1))
+	var done := UIKit.button("DONE", UIKit.GOLD, 36)
+	done.pressed.connect(func() -> void: veil.visible = false)
+	row.get_child(1).add_child(done)
+	var open := UIKit.button("POWERS & TESTS", Color(1, 1, 1), 32)
+	open.pressed.connect(func() -> void:
+		veil.move_to_front()
+		veil.visible = true)
+	side.add_child(open)
 
 
 ## Starting over is worth one question.
@@ -178,7 +217,7 @@ func _refresh() -> void:
 		_card.add_child(UIKit.label(Game.hero_name().to_upper(), 40, UIKit.VIOLET))
 	_card.add_child(UIKit.label("YOUR MUTATION", 22, UIKit.RED))
 	var rows := [
-		["Primary power", p["name"], "Left click, right click and Q."],
+		["Primary power", p["name"], Game.say("Left click, right click and Q.", "Your three big buttons.")],
 		["Travel power", Game.MOVEMENTS[b["movement"]]["name"] + ("" if b["movement"] == "none" else " (inherited)"), Game.MOVEMENTS[b["movement"]]["hint"]],
 		["Origin", Game.ORIGINS[b["origin"]]["name"], Game.ORIGINS[b["origin"]]["text"]],
 		["Quirk", Game.QUIRKS[b["quirk"]]["name"], Game.QUIRKS[b["quirk"]]["text"]],

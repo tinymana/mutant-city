@@ -120,6 +120,8 @@ var _interest_t := 0.0
 # `_trail_cam` lets the camera hang back a touch when you surge.
 var _was := Vector3.INF
 var _slip := Vector3.ZERO
+## The on-screen controls, when there are any.
+var pad: TouchPad
 var _trail_cam := Vector3.ZERO
 var _model_at := Vector3.ZERO
 var _stepped := false
@@ -154,7 +156,7 @@ func _ready() -> void:
 	spawn_point = global_position
 	_last_safe = global_position
 	if is_local:
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		Game.grab_mouse()
 
 
 func _power_id() -> String:
@@ -225,8 +227,28 @@ func _unhandled_input(event: InputEvent) -> void:
 		var mm := event as InputEventMouseMotion
 		_yaw -= mm.relative.x * MOUSE_SENS
 		_pitch = clampf(_pitch - mm.relative.y * MOUSE_SENS, -1.25, 0.85)
-	elif event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not get_tree().paused:
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	elif not Game.touch and event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not get_tree().paused:
+		Game.grab_mouse()
+
+
+## A thumb dragging the camera round.
+func look(by: Vector2) -> void:
+	if not _ctl():
+		return
+	_yaw -= by.x
+	_pitch = clampf(_pitch - by.y * 0.8, -1.25, 0.85)
+
+
+## Thumbs aren't mice: while you're fighting someone and not steering, the view drifts to them.
+func _help_aim(delta: float) -> void:
+	if not Game.touch or pad == null or pad.looking() or _since_attack > 0.9 or not target_ok(target) or tumbling or downed:
+		return
+	var to := target_point(target) - (global_position + EYE)
+	if to.length() < 2.5:
+		return
+	var k := 1.0 - exp(-3.2 * delta)
+	_yaw = lerp_angle(_yaw, atan2(-to.x, -to.z), k)
+	_pitch = lerpf(_pitch, clampf(atan2(to.y, Vector2(to.x, to.z).length()) - 0.08, -1.0, 0.7), k * 0.6)
 
 
 ## Just before each physics step: put the body back where the game thinks it is.
@@ -246,6 +268,7 @@ func _process(delta: float) -> void:
 	if _stepped:
 		_model_at = model.position
 		_stepped = false
+	_help_aim(delta)
 	pivot.rotation.y = _yaw
 	arm.rotation.x = _pitch
 	if _was == Vector3.INF or _was.distance_to(global_position) > 3.0:
@@ -881,7 +904,7 @@ func _auto_target() -> void:
 	var from := camera.global_position
 	var fwd := -camera.global_transform.basis.z
 	var best: Node3D = null
-	var best_a := 0.2
+	var best_a := 0.2 if not Game.touch else 0.65
 	for n in _candidates():
 		var to: Vector3 = target_point(n) - from
 		if to.length() > 55.0:
@@ -890,6 +913,13 @@ func _auto_target() -> void:
 		if a < best_a:
 			best_a = a
 			best = n
+	if best == null and Game.touch:
+		# Nobody in front: whoever's closest will do.
+		var near := 13.0
+		for n in _candidates():
+			if n.global_position.distance_to(global_position) < near:
+				near = n.global_position.distance_to(global_position)
+				best = n
 	if best:
 		set_target(best)
 

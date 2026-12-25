@@ -16,6 +16,7 @@ var _t := 0.0
 
 func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	Game.fit(1.3)
 	get_tree().paused = false
 	if Game.district_seed == 0:
 		Game.new_district()
@@ -24,10 +25,10 @@ func _ready() -> void:
 	_hot = Island.ORDER[rng.randi_range(0, Island.ORDER.size() - 1)]
 	_selected = Game.district_style if Island.DISTRICTS.has(Game.district_style) else _hot
 	var title := UIKit.outlined("THE ISLAND OF MUTANT CITY", 54, UIKit.GOLD)
-	title.position = Vector2(40, 22)
+	title.position = Vector2(40 + Game.edge(), 22)
 	add_child(title)
 	var sub := UIKit.panel(UIKit.GOLD)
-	sub.position = Vector2(44, 96)
+	sub.position = Vector2(44 + Game.edge(), 96)
 	add_child(sub)
 	sub.add_child(UIKit.label("PICK A DISTRICT TO PROTECT", 22))
 	for id in Island.ORDER:
@@ -51,7 +52,7 @@ func _ready() -> void:
 	side.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	side.grow_vertical = Control.GROW_DIRECTION_BOTH
 	side.custom_minimum_size = Vector2(520, 0)
-	side.position = Vector2(-60, -230)
+	side.position = Vector2(-60 - Game.edge(), -230 if not Game.touch else -165)
 	side.add_theme_constant_override("separation", 12)
 	add_child(side)
 	var card := UIKit.panel(UIKit.PAPER)

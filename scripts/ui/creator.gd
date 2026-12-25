@@ -44,6 +44,7 @@ var _dragging := false
 
 func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	Game.fit(1.2)
 	get_tree().paused = false
 	rng.randomize()
 	_stage()
@@ -170,11 +171,14 @@ func _build_ui() -> void:
 	layer.add_child(_ui)
 	var title := UIKit.outlined("CREATE YOUR HERO", 56, UIKit.GOLD)
 	title.position = Vector2(36, 18)
+	_ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_ui.offset_left = Game.edge()
+	_ui.offset_right = -Game.edge()
 	_ui.add_child(title)
 	# Pose and view buttons under the hero.
 	var poses := HBoxContainer.new()
 	poses.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	poses.position = Vector2(36, -90)
+	poses.position = Vector2(36, -90 if not Game.touch else -112)
 	poses.add_theme_constant_override("separation", 10)
 	_ui.add_child(poses)
 	for p in [["IDLE", "idle"], ["RUN", "run"], ["CHEER", "cheer"], ["THUMBS UP", "thumbs_up"]]:

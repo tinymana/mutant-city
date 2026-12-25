@@ -20,7 +20,7 @@ const MOVEMENTS := {
 	"flight": {"name": "Flight", "hint": "F to take off; fly where you look. Shift is the afterburner."},
 	"super_leap": {"name": "Super leap", "hint": "Giant jumps, a triple jump and a ground pound. F leaps forward."},
 	"super_speed": {"name": "Super speed", "hint": "Hold Shift to blaze along, even straight up walls."},
-	"teleport": {"name": "Teleport", "hint": "Hold F to aim, release to blink (rooftops too)."},
+	"teleport": {"name": "Teleport", "hint": "Hold to aim, let go to blink (rooftops too)."},
 	"none": {"name": "None yet", "hint": "Earn a travel power at level 2."},
 }
 
@@ -82,12 +82,62 @@ var last_day: Dictionary = {}
 var day_ends := true
 
 
+## Playing on a phone or tablet. (`-- --phone` on the command line tries it on a computer.)
+var touch := false
+## Tests pretend there's a notch this wide on each side.
+var notch := -1.0
+
+
 func _ready() -> void:
 	rng.randomize()
+	touch = OS.has_feature("mobile") or OS.has_feature("web_ios") or OS.has_feature("web_android") or "--phone" in OS.get_cmdline_user_args()
 	_setup_input()
+	if touch:
+		use_touch()
 	roll_build()
 	reset_stats()
 	load_hero()
+
+
+## Fingers instead of a mouse: a tap must never count as a mouse click attack.
+func use_touch() -> void:
+	touch = true
+	for a in ["attack", "heavy"]:
+		for ev in InputMap.action_get_events(a):
+			if ev is InputEventMouseButton:
+				InputMap.action_erase_event(a, ev)
+	# A slow moment should slow the game down for a beat, not pile up work.
+	Engine.max_physics_steps_per_frame = 3
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+## Hide the pointer and let it turn the camera (there's no pointer on a phone).
+func grab_mouse() -> void:
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if touch else Input.MOUSE_MODE_CAPTURED
+
+
+## The same instruction, worded for a keyboard or for thumbs.
+func say(keys: String, thumbs: String) -> String:
+	return thumbs if touch else keys
+
+
+## How far to stay from the left and right edges (notches, round corners), in menu units.
+func edge() -> float:
+	if notch >= 0.0:
+		return notch
+	if not touch:
+		return 0.0
+	var win := DisplayServer.window_get_size()
+	var safe := DisplayServer.get_display_safe_area()
+	if win.x <= 0 or safe.size.x <= 0:
+		return 0.0
+	var k := get_viewport().get_visible_rect().size.x / float(win.x)
+	return maxf(maxf(safe.position.x, win.x - safe.end.x), 0.0) * k
+
+
+## Menus are drawn this much bigger on a phone. Each screen picks what it has room for.
+func fit(bigger: float) -> void:
+	get_tree().root.content_scale_factor = bigger if touch else 1.0
 
 
 func load_career() -> void:

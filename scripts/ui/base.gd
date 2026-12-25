@@ -21,6 +21,7 @@ const TONE := {
 func _ready() -> void:
 	get_tree().paused = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	Game.fit(1.25)
 	if Game.career.is_empty():
 		Game.load_career()
 	_room()

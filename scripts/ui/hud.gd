@@ -11,6 +11,12 @@ var _pickups: Array[Dictionary] = []
 var _site_title := ""
 var main: Node
 var hero: Hero
+var pad: TouchPad
+var _event_box: PanelContainer
+var _hp_box: PanelContainer
+var _slot_row: Control
+var _resume: Button
+var _pickup_row: Control
 var _event_title: Label
 var _event_sub: Label
 var _event_bar: ProgressBar
@@ -73,6 +79,15 @@ func _ready() -> void:
 	_hurt.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_hurt.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_hurt)
+	Game.fit(1.0)
+	# Everything you read while playing stays clear of a phone's notch; menus cover it all.
+	var full := root
+	root = Control.new()
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	full.add_child(root)
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.offset_left = Game.edge()
+	root.offset_right = -Game.edge()
 	_build_event_bar(root)
 	_build_caption(root)
 	_build_health(root)
@@ -80,7 +95,8 @@ func _ready() -> void:
 	_build_pickups(root)
 	_build_prompt(root)
 	_build_repair(root)
-	_build_crosshair(root)
+	# The crosshair belongs to the screen's real middle.
+	_build_crosshair(full)
 	_build_target(root)
 	wreck = WreckMeter.new()
 	root.add_child(wreck)
@@ -101,11 +117,14 @@ func _ready() -> void:
 	_strip.position = Vector2(28, -486)
 	root.add_child(_strip)
 	_build_hint(root)
+	if Game.touch:
+		_phone_layout(root)
+	root = full
 	sheet = HeroSheet.new()
 	root.add_child(sheet)
 	sheet.closed.connect(func() -> void:
 		_freeze(false)
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED)
+		Game.grab_mouse())
 	_pause = _build_pause(root)
 	_debrief = Control.new()
 	_debrief.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -113,9 +132,85 @@ func _ready() -> void:
 	root.add_child(_debrief)
 
 
+## On a phone the thumbs own the bottom corners, so what you read moves to the top and
+## what you press becomes round buttons. Keyboard-only panels go away.
+func _phone_layout(root: Control) -> void:
+	for c in [_slot_row, _pickup_row, _strip, _party, _mission_box, _hint_box]:
+		c.visible = false
+		c.modulate.a = 0.0
+	_pin(_event_box, Control.PRESET_CENTER_TOP, Vector2(0, 14))
+	_event_box.custom_minimum_size.x = 560
+	_event_box.scale = Vector2.ONE * 1.22
+	_event_box.pivot_offset_ratio = Vector2(0.5, 0)
+	_mood.visible = false
+	_event_sub.add_theme_font_size_override("font_size", 23)
+	_hp_box.grow_vertical = Control.GROW_DIRECTION_END
+	_pin(_hp_box, Control.PRESET_TOP_LEFT, Vector2(20, 18))
+	_hp_box.custom_minimum_size.x = 350
+	_hp_box.scale = Vector2.ONE * 1.22
+	_hp_label.add_theme_font_size_override("font_size", 24)
+	_hp_label.clip_text = true
+	_trust_label.add_theme_font_size_override("font_size", 22)
+	_trust_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_trust_label.custom_minimum_size.x = 300
+	_pin(_target_box, Control.PRESET_CENTER_TOP, Vector2(0, 146))
+	_target_box.scale = Vector2.ONE * 1.12
+	_target_box.pivot_offset_ratio = Vector2(0.5, 0)
+	_caption_box.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_caption_box.pivot_offset_ratio = Vector2(0.5, 0)
+	_pin(_caption_box, Control.PRESET_CENTER_TOP, Vector2(0, 252))
+	_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_caption.add_theme_font_size_override("font_size", 32)
+	_pin(_repair_box, Control.PRESET_TOP_RIGHT, Vector2(-136, 18))
+	_repair_label.add_theme_font_size_override("font_size", 27)
+	_pin(_prompt_box, Control.PRESET_CENTER_BOTTOM, Vector2(-120, -146))
+	_prompt_box.custom_minimum_size.x = 380
+	_feed.grow_vertical = Control.GROW_DIRECTION_END
+	_pin(_feed, Control.PRESET_TOP_RIGHT, Vector2(-136, 196))
+	_big.add_theme_font_size_override("font_size", 84)
+	_big.position.y += 70
+	pad = TouchPad.new()
+	pad.hud = self
+	root.add_child(pad)
+
+
+## Puts a panel at a corner or edge; it grows from there to fit what's in it.
+func _pin(c: Control, corner: Control.LayoutPreset, off: Vector2) -> void:
+	c.set_anchors_preset(corner)
+	c.offset_left = off.x
+	c.offset_right = off.x
+	c.offset_top = off.y
+	c.offset_bottom = off.y
+
+
+## A menu is up, so the thumbs belong to it.
+func busy_with_menu() -> bool:
+	return _frozen() or sheet.visible or _debrief.visible or _pause.visible or _going_home
+
+
+## Tapping what you read: your health opens your hero sheet, the top bar works the radio.
+func tapped(at: Vector2) -> bool:
+	if _box_has(_hp_box, at):
+		_open_sheet()
+		sheet.open()
+		return true
+	if _box_has(_event_box, at):
+		Input.action_press("radio")
+		get_tree().create_timer(0.08).timeout.connect(func() -> void: Input.action_release("radio"))
+		return true
+	return false
+
+
+func _box_has(c: Control, at: Vector2) -> bool:
+	return c.visible and (c.get_global_transform() * Rect2(Vector2.ZERO, c.size)).has_point(pad.get_global_transform() * at)
+
+
 func bind(m: Node) -> void:
 	main = m
 	hero = m.hero
+	hero.pad = pad
+	if pad:
+		pad.hero = hero
 	hero.health_changed.connect(_on_health)
 	hero.knocked_out.connect(func() -> void: _ko.visible = true)
 	hero.revived.connect(func() -> void: _ko.visible = false)
@@ -151,7 +246,7 @@ func bind(m: Node) -> void:
 	m.life.site_closed.connect(_on_site_closed)
 	_update_pickups()
 	if Rpg.role == "":
-		get_tree().create_timer(14.0).timeout.connect(func() -> void: show_caption("Pick your hero role: press I and open ROLE. The first one is free.", 7.0))
+		get_tree().create_timer(14.0).timeout.connect(func() -> void: show_caption(Game.say("Pick your hero role: press I and open ROLE. The first one is free.", "Pick your hero role: tap your health and open ROLE. The first one is free."), 7.0))
 	if Rpg.debt > 0:
 		add_feed("You owe the city %s. City jobs pay it down." % Game.money(Rpg.debt), Color(1.0, 0.6, 0.45))
 	Rpg.changed.connect(_update_missions)
@@ -188,8 +283,10 @@ func _process(delta: float) -> void:
 		sheet.open()
 	if main and main.get("life"):
 		var h: String = main.life.hint
-		_hint_box.visible = h != "" and not _frozen() and not _prompt_box.visible
+		_hint_box.visible = h != "" and not _frozen() and not _prompt_box.visible and not Game.touch
 		_hint.text = h
+		if pad:
+			_offer(h)
 	# The team list makes room for whatever the caption is saying.
 	var low := 118.0
 	if _caption_t > 0.0 and _caption_box.visible:
@@ -255,7 +352,7 @@ func _process(delta: float) -> void:
 		_event_bar.value = th / 100.0
 		_event_bar.add_theme_stylebox_override("fill", _fill_style(Color(0.35, 0.85, 0.45).lerp(UIKit.RED, th / 100.0)))
 		var wrecks: int = main.director.wreck_spots().size()
-		_event_sub.text = "Threat: %s%s · R: radio" % ["LOW" if th < 30.0 else ("RISING" if th < 60.0 else "HIGH"), (" · %d wreck%s drawing trouble" % [wrecks, "" if wrecks == 1 else "s"]) if wrecks > 0 else ""]
+		_event_sub.text = "Threat: %s%s%s" % ["LOW" if th < 30.0 else ("RISING" if th < 60.0 else "HIGH"), (" · %d wreck%s drawing trouble" % [wrecks, "" if wrecks == 1 else "s"]) if wrecks > 0 else "", Game.say(" · R: radio", " · tap for radio")]
 	if _side_bar and is_instance_valid(main.life.sidekick):
 		var sk: Sidekick = main.life.sidekick
 		_side_bar.value = 1.0 - sk.fast_t / Sidekick.FASTBALL
@@ -427,8 +524,10 @@ func add_feed(text: String, color := Color(1, 1, 1)) -> void:
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.custom_minimum_size = Vector2(520, 0)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if Game.touch:
+		l.add_theme_font_size_override("font_size", 26)
 	_feed.add_child(l)
-	while _feed.get_child_count() > 7:
+	while _feed.get_child_count() > (7 if not Game.touch else 2):
 		var old := _feed.get_child(0)
 		_feed.remove_child(old)
 		old.queue_free()
@@ -462,6 +561,7 @@ func _name_line() -> void:
 
 func _build_pickups(root: Control) -> void:
 	var row := HBoxContainer.new()
+	_pickup_row = row
 	row.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	row.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	row.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -498,7 +598,7 @@ func _on_site_opened(st: JobSite) -> void:
 	_boss = null
 	if st.kind == "jail":
 		_pop("YOU'RE IN JAIL!")
-		show_caption("Do your chores and you're out. Break something and it's one more chore. Or hold E at the front door and leave the expensive way.", 10.0)
+		show_caption("Do your chores and you're out. Break something and it's one more chore. Or break out at the front door, the expensive way.", 10.0)
 		st.finished.connect(func(_r: Dictionary) -> void:
 			_pop("YOU'RE FREE!")
 			show_caption("Time served. The back door's open. Try to have a better year.", 8.0))
@@ -595,7 +695,7 @@ func meet_sidekick() -> void:
 	d["met"] = 1
 	Rpg._dirty = true
 	_pop("MEET %s!" % String(d["name"]).to_upper())
-	show_caption("Your new sidekick is %s. %s Power: %s. Problem: %s Press T to throw them at something." % [SidekickRoll.size_word(d["feet"]), d["origin"], SidekickRoll.POWERS[d["power"]]["name"], SidekickRoll.HABITS[d["habit"]]["text"]], 11.0)
+	show_caption("Your new sidekick is %s. %s Power: %s. Problem: %s %s" % [SidekickRoll.size_word(d["feet"]), d["origin"], SidekickRoll.POWERS[d["power"]]["name"], SidekickRoll.HABITS[d["habit"]]["text"], Game.say("Press T to throw them at something.", "Tap THROW to throw them at something.")], 11.0)
 
 
 func _build_hint(root: Control) -> void:
@@ -624,6 +724,7 @@ func _center(root: Control, c: Label, offset: Vector2) -> void:
 
 func _build_event_bar(root: Control) -> void:
 	var box := UIKit.panel(UIKit.PAPER)
+	_event_box = box
 	box.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	box.custom_minimum_size = Vector2(620, 0)
 	box.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -661,6 +762,7 @@ func _build_caption(root: Control) -> void:
 
 func _build_health(root: Control) -> void:
 	var box := UIKit.pad(UIKit.panel(UIKit.NIGHT), 20, 14)
+	_hp_box = box
 	box.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	box.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	box.position = Vector2(26, -26)
@@ -729,6 +831,7 @@ func _build_slots(root: Control) -> void:
 	row.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	row.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	row.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_slot_row = row
 	row.position.y = -26
 	row.add_theme_constant_override("separation", 14)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -831,13 +934,13 @@ func _build_pause(root: Control) -> Control:
 	box.grow_vertical = Control.GROW_DIRECTION_BOTH
 	box.custom_minimum_size = Vector2(620, 0)
 	veil.add_child(box)
-	var v := VBoxContainer.new()
+	var v: Container = VBoxContainer.new()
 	v.add_theme_constant_override("separation", 12)
 	box.add_child(v)
 	var title := UIKit.outlined("PAUSED", 80)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(title)
-	var help := UIKit.label(
+	var help := UIKit.label(Game.say(
 		"WASD move · Mouse look · Space jump (again to flip, at walls to wall-jump)\n" +
 		"Shift sprint (along walls to wall-run) · Ctrl dodge roll\n" +
 		"Left click basic power · Right click heavy · Q area power · Tab target\n" +
@@ -845,12 +948,26 @@ func _build_pause(root: Control) -> Control:
 		"Careful! What YOU break costs trust until you fix it (rebuild, clear, help up)\n" +
 		"F movement power · E talk or work (hold) · R radio (find trouble)\n" +
 		"X, Z extra powers · 1-4 pick-me-ups · I hero sheet: role, gear, missions · G team up · T throw your sidekick\n" +
-		"Esc pause · Controller supported", 20, UIKit.INK, false)
+		"Esc pause · Controller supported",
+		"Left thumb moves (push past the ring to sprint) · Drag on the right to look\n" +
+		"You can drag from a power button too, to aim while you shoot\n" +
+		"JUMP again in the air to flip, and at walls to wall-jump · Tap the top bar for the radio\n" +
+		"Tap your health for your role, gear and missions\n" +
+		"Careful! What YOU break costs trust until you fix it"), 20 if not Game.touch else 25, UIKit.INK, false)
 	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(help)
 	var resume := UIKit.button("RESUME")
 	resume.pressed.connect(toggle_pause)
 	v.add_child(resume)
+	_resume = resume
+	if Game.touch:
+		# Two columns of buttons big enough for thumbs.
+		var g := GridContainer.new()
+		g.columns = 2
+		g.add_theme_constant_override("h_separation", 18)
+		g.add_theme_constant_override("v_separation", 18)
+		v.add_child(g)
+		v = g
 	_gfx = UIKit.button("GRAPHICS: %s" % Gfx.NAMES[Gfx.level], Color(0.6, 0.88, 1.0))
 	_gfx.pressed.connect(func() -> void: Gfx.set_level((Gfx.level + 1) % 3))
 	Gfx.changed.connect(_gfx_changed)
@@ -870,9 +987,22 @@ func _build_pause(root: Control) -> Control:
 	var menu := UIKit.button("MAIN MENU", Color(1, 1, 1))
 	menu.pressed.connect(_to_menu)
 	v.add_child(menu)
-	var quit := UIKit.button("QUIT GAME", Color(1, 1, 1))
-	quit.pressed.connect(func() -> void: get_tree().quit())
-	v.add_child(quit)
+	if not Game.touch:
+		var quit := UIKit.button("QUIT GAME", Color(1, 1, 1))
+		quit.pressed.connect(func() -> void: get_tree().quit())
+		v.add_child(quit)
+	else:
+		var me := UIKit.button("HERO SHEET", UIKit.GOLD)
+		me.pressed.connect(func() -> void:
+			toggle_pause()
+			_open_sheet()
+			sheet.open())
+		v.add_child(me)
+		for b in v.get_children():
+			(b as Button).add_theme_font_size_override("font_size", 40)
+			(b as Control).custom_minimum_size = Vector2(500, 104)
+		resume.custom_minimum_size.y = 120
+		resume.add_theme_font_size_override("font_size", 52)
 	return veil
 
 
@@ -900,9 +1030,12 @@ func toggle_pause() -> void:
 	var p := not _frozen()
 	_freeze(p)
 	_pause.visible = p
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if p else Input.MOUSE_MODE_CAPTURED
 	if p:
-		(_pause.get_child(0).get_child(0).get_child(2) as Button).grab_focus()
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	else:
+		Game.grab_mouse()
+	if p:
+		_resume.grab_focus()
 
 
 func _to_menu() -> void:
@@ -949,8 +1082,11 @@ func show_caption(text: String, seconds := 3.5) -> void:
 	_caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if wide else TextServer.AUTOWRAP_OFF
 	_caption.custom_minimum_size.x = 560.0 if wide else 0.0
 	_caption.size = Vector2(560.0 if wide else 0.0, 0.0)
-	_caption_box.reset_size()
-	_caption_box.reset_size.call_deferred()
+	if pad:
+		_pin(_caption_box, Control.PRESET_CENTER_TOP, Vector2(0, 252))
+	else:
+		_caption_box.reset_size()
+		_caption_box.reset_size.call_deferred()
 	_caption_box.modulate.a = 1.0
 	_caption_t = seconds
 	_caption_box.scale = Vector2(0.85, 0.85)
@@ -1032,8 +1168,8 @@ func _offer_travel_power() -> void:
 			_hp_label.text = Game.build_line()
 			veil.queue_free()
 			_freeze(false)
-			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-			show_caption("%s unlocked! Press F to use it." % Game.MOVEMENTS[id]["name"]))
+			Game.grab_mouse()
+			show_caption("%s unlocked! %s" % [Game.MOVEMENTS[id]["name"], Game.say("Press F to use it.", "It has its own button now.")]))
 		grid.add_child(b)
 		if first == null:
 			first = b
@@ -1058,11 +1194,11 @@ func _update_jobs() -> void:
 	var dr: SiteDoor = main.life.door
 	if dr and is_instance_valid(dr):
 		lines.append("★ INDOOR JOB  %s" % _direction(dr.global_position))
-	var near: Array[Dictionary] = main.jobs.nearest(3)
+	var near: Array[Dictionary] = main.jobs.nearest(3 if not Game.touch else 1)
 	for jb in near:
 		lines.append("%s  %s" % [CityJobs.title(jb["type"], int(jb["steps"])), _direction(jb["pos"])])
 	if near.is_empty() and ev == Vector3.ZERO:
-		lines.append("All quiet. Explore, or press R.")
+		lines.append(Game.say("All quiet. Explore, or press R.", "All quiet. Explore, or tap the top bar."))
 	_repair_label.text = "CITY JOBS (%d)\n%s" % [main.jobs.jobs.size(), "\n".join(lines)]
 	_mood.text = main.pulse.line() if main.get("pulse") else ""
 
@@ -1086,7 +1222,28 @@ func _on_repair_progress(done: int, total: int, time_left: float) -> void:
 	_repair_label.text = "REPAIR  %d:%02d\nCity restored %d%%\nEnter: finish early" % [t / 60, t % 60, int(100.0 * done / maxf(1.0, total))]
 
 
+## Turns "E: TALK TO DOTTIE" into a button that says TALK.
+func _offer(h: String) -> void:
+	var on := _prompt_box.visible and _prompt.text != "" and _work != ""
+	if on:
+		pad.use_text = _work
+		pad.use_action = "interact"
+	elif h != "":
+		pad.use_action = "team" if h.begins_with("G:") else "interact"
+		var words := h.substr(3).split(" ")
+		pad.use_text = {"GO": "GO IN", "TEAM": "TEAM UP", "WALK": "LEAVE"}.get(words[0], words[0])
+	else:
+		pad.use_text = ""
+
+
+var _work := ""
+
+
 func _on_prompt(text: String, fraction: float) -> void:
+	_work = ""
+	if Game.touch and text.begins_with("HOLD E: "):
+		text = text.substr(8)
+		_work = "HOLD"
 	_prompt_box.visible = text != ""
 	_prompt.text = text
 	_prompt_bar.value = fraction
@@ -1184,7 +1341,7 @@ func show_debrief() -> void:
 	again.pressed.connect(func() -> void:
 		_debrief.visible = false
 		_freeze(false)
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED)
+		Game.grab_mouse())
 	row.add_child(again)
 	var menu := UIKit.button("MENU", Color(1, 1, 1))
 	menu.size_flags_horizontal = Control.SIZE_EXPAND_FILL

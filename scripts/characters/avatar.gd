@@ -250,7 +250,26 @@ func _build_ragdoll() -> void:
 
 ## Goes limp and flies: `impulse` is a velocity in m/s (knockback) given to the whole body,
 ## a little extra to the chest so it tumbles.
+## Asleep: too far away for anyone to see them breathe. Settles into standing first.
+var napping := false
+
+
+func nap(on: bool) -> void:
+	if on == napping:
+		return
+	if on and not ragdolling and not _frozen:
+		play("idle", 0.2)
+		napping = true
+		get_tree().create_timer(0.5).timeout.connect(func() -> void:
+			if napping:
+				process_mode = Node.PROCESS_MODE_DISABLED)
+	elif not on:
+		napping = false
+		process_mode = Node.PROCESS_MODE_INHERIT
+
+
 func ragdoll(impulse: Vector3) -> void:
+	nap(false)
 	if skeleton == null:
 		return
 	if _sim == null:
@@ -653,6 +672,7 @@ func _start_action(key: String, blend: float, speed: float, from := 0.0) -> void
 
 ## Plays a one-shot (cheer, rescue, get up) then returns to `after`.
 func play_once(key: String, after := "idle", blend := 0.15, speed := 1.0, from := 0.0) -> void:
+	nap(false)
 	if not _clip.has(key) or player == null:
 		return
 	_start_action(key, blend, speed, from)
